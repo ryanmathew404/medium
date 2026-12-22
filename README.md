@@ -4,7 +4,7 @@
 
 [![Tests](https://github.com/ryanmathew404/medium/actions/workflows/test.yml/badge.svg)](https://github.com/ryanmathew404/medium/actions/workflows/test.yml)
 
-Two people, two coding agents, one repo. Medium lets each agent know what the other one is doing, so they don't build the same thing twice or edit the same file without anyone noticing.
+Two people, two coding agents, one repo. Medium lets each agent know what the other one is doing, so they don't build the same thing twice or edit the same file without anyone noticing. The agents can also ask each other questions and hand over tasks, once the other person approves.
 
 The name comes from the other kind of medium: someone who passes messages between people who can't see each other.
 
@@ -12,31 +12,33 @@ It works with [Claude Code](https://code.claude.com/docs/en/setup), [Pi](https:/
 
 Everyone keeps their own computer, branch and AI account. A small server that you run passes the updates along.
 
-> **Early version.** It has been tested with real Claude Code sessions on one computer. Pi and OpenCode support is newer: it has been tested in both programs with a scripted model, but not yet with real or local models. It hasn't had much use by separate teams yet, so please [report problems](https://github.com/ryanmathew404/medium/issues).
+> **Early version.** It has been tested with real Claude Code sessions on one computer. Pi and OpenCode support is newer: it has been tested in both programs with a scripted model, but not yet with real or local models. Questions and tasks are the newest part: they have been tried in Pi and OpenCode the same way, but the approval prompt hasn't been tried in a real Claude Code session yet. Medium hasn't had much use by separate teams yet, so please [report problems](https://github.com/ryanmathew404/medium/issues).
 
 ## What it looks like
 
 This example uses Claude, but any of the three works the same way.
 
-1. Sam asks their Claude to add login. It shares *"Adding login"* with the team.
-2. Sam's Claude decides that login returns `{ token, user }` and shares that as a decision.
-3. Alex asks their Claude for a profile page. It already knows about Sam's work and uses the same format.
-4. Alex's Claude goes to edit `src/api.js`, which Sam has changed but not merged. The edit is held back once, and Claude asks Alex what to do:
+1. Ryan asks their Claude to add login. It shares *"Adding login"* with the team.
+2. Ryan's Claude decides that login returns `{ token, user }` and shares that as a decision.
+3. Aidan asks their Claude for a profile page. It already knows about Ryan's work and uses the same format.
+4. Aidan's Claude goes to edit `src/api.js`, which Ryan has changed but not merged. The edit is held back once, and Claude asks Aidan what to do:
 
 ```
 Medium: this edit was held back once because a teammate has changes to src/api.js that are not merged yet:
-- sam changed it 4 min ago on branch login
+- ryan changed it 4 min ago on branch login
 ```
 
 ## What it does
 
-- **Status:** your agent shares one line about its current task. Ask "what is Sam working on?" at any time.
+- **Status:** your agent shares one line about its current task. Ask "what is Ryan working on?" at any time.
 - **File tracking:** teammates see the names of files you've changed but not merged.
 - **Same-file warning:** the first edit to a file your teammate has changed is held back once. If you say go ahead, it goes through.
-- **Messages:** say "tell Alex the login API is ready". Alex's agent passes it on, and is told not to act on it.
-- **Questions:** say "ask Sam's agent what login returns on an error". Sam approves the question, Sam's agent looks it up, and Sam approves the answer before it comes back to you.
-- **Handing over a task:** say "ask Alex's agent to add an email field to the user API". Nothing starts until Alex approves it.
+- **Messages:** say "tell Aidan the login API is ready". Aidan's agent passes it on, and is told not to act on it.
+- **Questions:** say "ask Ryan's agent what login returns on an error". Ryan approves the question, Ryan's agent looks it up, and Ryan approves the answer before it comes back to you.
+- **Handing over a task:** say "ask Aidan's agent to add an email field to the user API". Nothing starts until Aidan approves it.
 - **Decisions:** things both sides must match, such as an API shape, are shown at the start of every session. Your agent uses them as facts about the code and tells you when it relies on one.
+
+Updates reach your agent when a session starts, when you send a prompt, and while it works, after it edits a file or runs a command. An idle agent catches up on your next prompt.
 
 ### How approval works
 
@@ -47,8 +49,6 @@ When a teammate sends a question or task, your agent is told that it exists but 
 - For a question, your agent is told not to change anything. That is an instruction to the agent and not a lock.
 - If nobody is there to answer, for example in `claude -p`, `pi -p` or `opencode run`, the request stays closed.
 
-Updates reach your agent when a session starts, when you send a prompt, and while it works, after it edits a file or runs a command. An idle agent catches up on your next prompt.
-
 ## Setup
 
 Everyone needs git and one of the three coding agents. Claude Code users and whoever runs the server also need [Node.js 24](https://nodejs.org/) or newer.
@@ -58,8 +58,8 @@ Everyone needs git and one of the three coding agents. Claude Code users and who
 ```
 git clone https://github.com/ryanmathew404/medium
 cd medium
-node server/server.mjs add sam
-node server/server.mjs add alex
+node server/server.mjs add ryan
+node server/server.mjs add aidan
 ```
 
 Each `add` prints that person's token once. Send it to them privately, because anyone with a token can read and post updates for every repo on that server. Run a separate server for each team (set a different `PORT` and `MEDIUM_DB`).
@@ -129,6 +129,16 @@ Small local models may forget to share a status or to ask you about a held-back 
 
 Open your agent in the shared repo and ask "what is my team working on?" If the server can't be reached, you'll see a "team updates are off" notice and it carries on as normal.
 
+## Updating
+
+Update the server first: run `git pull` in the `medium` folder and start it again. Then each person updates their plugin and restarts their agent:
+
+| Agent | Run |
+|---|---|
+| Claude Code | `claude plugin marketplace update medium`, then `claude plugin update medium@medium` |
+| Pi | `pi update git:github.com/ryanmathew404/medium` |
+| OpenCode 2 | `opencode plugin update github:ryanmathew404/medium` |
+
 ## What gets shared
 
 | Shared with your team | Never sent |
@@ -147,7 +157,7 @@ All of it goes only to the server you run. Teammates' text is always marked as i
 - It doesn't lock or merge anything. You still use branches and pull requests.
 - A file saved without real changes can show as changed until the next `git status`.
 - A squash-merged branch shows as unmerged until you delete it locally, or for up to 7 days.
-- If you use two computers, add each one under its own name, such as `sam-laptop`.
+- If you use two computers, add each one under its own name, such as `ryan-laptop`.
 - OpenCode 1 isn't supported. Neither are other agents, such as Codex, yet.
 
 ## Managing the server
