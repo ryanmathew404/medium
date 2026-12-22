@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.svg" width="180" alt="Medium logo: a seated figure between two curtains, holding a beam of light between their hands"></p>
+<p align="center"><img src="assets/logo.svg" width="180" alt="Medium logo: a woman with a bow in her hair, holding a glowing connection between her hands"></p>
 
 # Medium
 

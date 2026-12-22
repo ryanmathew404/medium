@@ -1,27 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Medium logo: a seated figure between two curtains, holding a beam of light between their hands">
-  <defs>
-    <clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath>
-    <radialGradient id="room" cx="256" cy="300" r="270" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#8c8778"/><stop offset=".45" stop-color="#4a4742"/><stop offset="1" stop-color="#1b1a1a"/>
-    </radialGradient>
-    <linearGradient id="fold" x1="0" x2="1"><stop offset="0" stop-color="#131313"/><stop offset=".6" stop-color="#3d3b38"/><stop offset="1" stop-color="#1c1b1b"/></linearGradient>
-    <radialGradient id="glow"><stop offset="0" stop-color="#fff8e1" stop-opacity=".95"/><stop offset=".4" stop-color="#fff1c4" stop-opacity=".4"/><stop offset="1" stop-color="#fff1c4" stop-opacity="0"/></radialGradient>
-  </defs>
-  <g clip-path="url(#tile)">
-    <rect width="512" height="512" fill="url(#room)"/>
-    <!-- figure -->
-    <path d="M256 196c-34 0-62 12-76 34L92 292l22 34 74-34-8 60c-20 40-32 100-36 160h224c-4-60-16-120-36-160l-8-60 74 34 22-34-88-62c-14-22-42-34-76-34z" fill="#191818"/>
-    <path d="M222 130h68v62c0 22-15 38-34 38s-34-16-34-38z" fill="#efe7d3"/>
-    <path d="M256 82c-38 0-62 26-62 62 0 24 6 44 18 58 2-16 6-26 12-34 20 8 44 8 64 0 6 8 10 18 12 34 12-14 18-34 18-58 0-36-24-62-62-62z" fill="#0c0c0c"/>
-    <path d="M256 92C236 66 214 54 200 60c-8 16 4 40 56 32zM256 92c20-26 42-38 56-32 8 16-4 40-56 32z" fill="#d8cfba"/>
-    <!-- curtains -->
-    <path d="M0 0h118c6 130-6 300-44 512H0z" fill="url(#fold)"/>
-    <path d="M0 0h58c4 160-4 330-22 512H0z" fill="url(#fold)"/>
-    <path d="M512 0H394c-6 130 6 300 44 512h74z" fill="url(#fold)"/>
-    <path d="M512 0h-58c-4 160 4 330 22 512h36z" fill="url(#fold)"/>
-    <!-- light and hands -->
-    <ellipse cx="256" cy="308" rx="215" ry="92" fill="url(#glow)"/>
-    <path d="M104 308c40-5 62-4 84-12 16-6 26 2 40-6 18-10 38-8 54 0 14 7 26-1 42 6 22 8 44 7 84 12-40 5-62 4-84 12-16 7-28-1-42 6-16 8-36 9-54 0-14-7-24 1-40-6-22-8-44-7-84-12z" fill="#fffdf4"/>
-    <circle cx="100" cy="308" r="25" fill="#efe7d3"/><circle cx="412" cy="308" r="25" fill="#efe7d3"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Medium logo: a woman with a bow in her hair, holding a glowing connection between her hands">
+  <rect width="512" height="512" rx="100" fill="#f5f3ef"/>
+  <g fill="#2a1745">
+    <!-- dress -->
+    <path d="M256 200c-26 0-46 7-60 24-24 30-56 52-100 66l8 18c46-8 88-20 120-42l4 26c-8 56-34 108-74 156 58 18 146 18 204 0-40-48-66-100-74-156l4-26c32 22 74 34 120 42l8-18c-44-14-76-36-100-66-14-17-34-24-60-24z"/>
+    <!-- hair -->
+    <path d="M256 88c-37 0-57 25-57 58 0 22-3 38-13 52 20 7 42 4 54-8h32c12 12 34 15 54 8-10-14-13-30-13-52 0-33-20-58-57-58z" stroke="#f5f3ef" stroke-width="8"/>
+    <!-- bow -->
+    <path d="M256 80C238 58 212 44 194 46c-8 14-8 38 0 54 20 2 44-4 62-20zM256 80c18-22 44-36 62-34 8 14 8 38 0 54-20 2-44-4-62-20z" stroke="#f5f3ef" stroke-width="6" stroke-linejoin="round"/>
+    <circle cx="256" cy="80" r="12"/>
   </g>
+  <path d="M229 152c18 8 36 8 54 0v16c0 21-12 36-27 36s-27-15-27-36z" fill="#f5f3ef"/>
+  <path d="M112 308c34-3 52-3 74-10 14-5 24 1 36-5 20-10 48-10 68 0 12 6 22 0 36 5 22 7 40 7 74 10-34 3-52 3-74 10-14 5-24-1-36 5-20 10-48 10-68 0-12-6-22 0-36-5-22-7-40-7-74-10z" fill="#f2a93b" stroke="#f5f3ef" stroke-width="11" stroke-linejoin="round" paint-order="stroke"/>
+  <g fill="#2a1745"><circle cx="100" cy="308" r="20"/><circle cx="412" cy="308" r="20"/></g>
 </svg>
