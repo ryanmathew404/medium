@@ -1,0 +1,26 @@
+{
+  "name": "herd",
+  "version": "0.1.0",
+  "description": "Lets your Claude know what your teammates' Claudes are working on.",
+  "author": {
+    "name": "Ryan Mathew",
+    "url": "https://github.com/ryanmathew404"
+  },
+  "repository": "https://github.com/ryanmathew404/agent-herd",
+  "license": "MIT",
+  "userConfig": {
+    "server": {
+      "type": "string",
+      "title": "Server address",
+      "description": "For example https://herd.example.com or http://localhost:4747",
+      "required": true
+    },
+    "token": {
+      "type": "string",
+      "title": "Your token",
+      "description": "Printed by: node server.mjs add <your name>",
+      "sensitive": true,
+      "required": true
+    }
+  }
+}
