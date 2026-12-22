@@ -13,12 +13,33 @@ const SHOWN_FILES = 10;
 // These hooks run git without being asked, so a repo's own settings must not make git start other programs.
 const SAFE_GIT = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'safe.bareRepository=explicit'];
 
-function git(cwd, ...args) {
-  const run = spawnSync('git', [...SAFE_GIT, ...args], {
-    cwd, encoding: 'utf8', windowsHide: true, timeout: 5000, maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, // never get in the way of the agent's own git commands
+function git(folder, args, env) {
+  // Windows looks for git.exe in the working folder first, so start from Node's folder and not from the repo.
+  const run = spawnSync('git', ['-C', folder, ...SAFE_GIT, ...args], {
+    cwd: dirname(process.execPath), encoding: 'utf8', windowsHide: true, timeout: 5000, maxBuffer: 64 * 1024 * 1024,
+    env: {
+      ...process.env,
+      GIT_OPTIONAL_LOCKS: '0', // never get in the way of the agent's own git commands
+      GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', // no network
+      ...env,
+    },
   });
   return run.status === 0 ? run.stdout : null;
+}
+
+// Comparing file contents can start "filter" programs. Turn off the ones this repo defines, and keep the
+// user's own, such as Git LFS. Settings go through the environment because names may contain an = sign.
+function withoutRepoFilters(root) {
+  const listed = git(root, ['config', '--show-scope', '--name-only', '-z', '--get-regexp', '^filter\\..*\\.(clean|smudge|process|required)$']);
+  const fields = (listed ?? '').split('\0');
+  const env = {};
+  let count = 0;
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    if (fields[i] !== 'local' && fields[i] !== 'worktree') continue;
+    env[`GIT_CONFIG_KEY_${count}`] = fields[i + 1];
+    env[`GIT_CONFIG_VALUE_${count++}`] = /\.required$/i.test(fields[i + 1]) ? 'false' : '';
+  }
+  return { ...env, GIT_CONFIG_COUNT: String(count) };
 }
 
 // The same repo must give the same name on every computer, whether cloned by HTTPS or SSH.
@@ -40,22 +61,22 @@ export function repoName(remote) {
 
 // Returns null unless this repo opted in with a .herd file, so other projects are never reported.
 function findRepo(cwd) {
-  const root = git(cwd, 'rev-parse', '--show-toplevel')?.trim();
+  const root = git(cwd, ['rev-parse', '--show-toplevel'])?.trim();
   if (!root || !existsSync(join(root, '.herd'))) return null;
-  const repo = repoName(git(root, 'remote', 'get-url', 'origin') ?? '');
+  const repo = repoName(git(root, ['remote', 'get-url', 'origin']) ?? '');
   if (!repo) return null;
-  return { root, repo, branch: git(root, 'branch', '--show-current')?.trim() || '(no branch)' };
+  return { root, repo, branch: git(root, ['branch', '--show-current'])?.trim() || '(no branch)' };
 }
 
 const mainBranch = (root) => ['origin/HEAD', 'origin/main', 'origin/master']
-  .find((ref) => git(root, 'rev-parse', '--verify', '--quiet', ref));
+  .find((ref) => git(root, ['rev-parse', '--verify', '--quiet', ref]));
 
 // Branches still in play here: not merged yet, or open in a worktree. The server forgets the rest.
 // ponytail: a squash-merged branch counts as unmerged until it is deleted locally. Ask GitHub if that matters.
 function openBranches(root) {
   const base = mainBranch(root);
-  const unmerged = git(root, 'for-each-ref', '--format=%(refname:lstrip=2)', ...(base ? [`--no-merged=${base}`] : []), 'refs/heads');
-  const worktrees = git(root, 'worktree', 'list', '--porcelain');
+  const unmerged = git(root, ['for-each-ref', '--format=%(refname:lstrip=2)', ...(base ? [`--no-merged=${base}`] : []), 'refs/heads']);
+  const worktrees = git(root, ['worktree', 'list', '--porcelain']);
   if (unmerged === null || worktrees === null) return undefined;
   const open = new Set(unmerged.split('\n').filter(Boolean));
   for (const line of worktrees.split('\n')) {
@@ -68,12 +89,12 @@ function openBranches(root) {
 // Every file that differs from the main branch: uncommitted, or committed but not merged.
 // Asking git also catches files changed by scripts, which an edit hook alone would miss.
 function unmergedFiles(root) {
-  const status = git(root, 'status', '--porcelain=v1', '-z', '-uall', '--no-renames');
+  const status = git(root, ['status', '--porcelain=v1', '-z', '-uall', '--no-renames', '--ignore-submodules=dirty'], withoutRepoFilters(root));
   if (status === null) return undefined; // unknown, so leave the server's list alone
   const paths = new Set(status.split('\0').filter(Boolean).map((line) => line.slice(3)));
   const base = mainBranch(root);
   if (base) {
-    const committed = git(root, 'diff', '--name-only', '-z', '--no-renames', `${base}...HEAD`) ?? '';
+    const committed = git(root, ['diff', '--name-only', '-z', '--no-renames', `${base}...HEAD`]) ?? '';
     for (const path of committed.split('\0').filter(Boolean)) paths.add(path);
   }
   const now = Date.now();
@@ -183,7 +204,7 @@ async function warnBeforeEdit(input) {
   }
   const found = findRepo(folder);
   if (!found) return;
-  const path = (git(folder, 'rev-parse', '--show-prefix') ?? '').trim() + rest;
+  const path = (git(folder, ['rev-parse', '--show-prefix']) ?? '').trim() + rest;
 
   // A server that is down must not slow down every edit, so leave it alone for a minute.
   const offFile = sessionFile(input, '-off');
@@ -307,7 +328,7 @@ function mcp() {
     const { id, method, params } = request;
     if (id === undefined || !method) return; // notifications need no answer
     if (method === 'initialize') {
-      send({ id, result: { protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'herd', version: '0.1.1' } } });
+      send({ id, result: { protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'herd', version: '0.1.2' } } });
     } else if (method === 'ping') {
       send({ id, result: {} });
     } else if (method === 'tools/list') {

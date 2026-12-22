@@ -2,7 +2,8 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +25,8 @@ const git = (cwd, ...args) => {
   assert.equal(r.status, 0, r.stderr);
 };
 const add = (name) => spawnSync(process.execPath, [SERVER, 'add', name], { env, encoding: 'utf8' }).stdout.trim();
+// Claude Code sets this to make Windows safer. The plugin has to be safe without it.
+delete process.env.NoDefaultCurrentDirectoryInExePath;
 const clientEnv = (who, extra) => ({ ...process.env, CLAUDE_PROJECT_DIR: '', CLAUDE_PLUGIN_OPTION_SERVER: url, CLAUDE_PLUGIN_OPTION_TOKEN: people[who].token, ...extra });
 
 function hook(who, event, extra, input) {
@@ -260,6 +263,48 @@ test('checking a repo does not start programs named in its settings', () => {
   spawnSync('git', ['status'], { cwd });
   assert.equal(existsSync(mark), true); // plain git does start it, so the check above means something
   git(cwd, 'config', '--unset', 'core.fsmonitor');
+});
+
+test('a content filter in the repo settings is not started either', () => {
+  const { cwd } = people.alex;
+  const mark = join(dir, 'filtered').replaceAll('\\', '/');
+  writeFileSync(join(cwd, '.gitattributes'), '.gitignore filter=evil=x\n');
+  git(cwd, 'config', 'filter.evil=x.clean', `touch '${mark}'; cat`);
+  git(cwd, 'config', 'filter.evil=x.required', 'true');
+  const touchFile = () => utimesSync(join(cwd, '.gitignore'), new Date(), new Date(Date.now() + 5000)); // makes git compare the content
+  touchFile();
+  hook('alex', 'UserPromptSubmit');
+  assert.equal(existsSync(mark), false);
+  assert.match(tool('sam', 'team_status').text, /\.gitattributes/); // and the file list still works
+  touchFile();
+  spawnSync('git', ['status'], { cwd });
+  assert.equal(existsSync(mark), true);
+  rmSync(join(cwd, '.gitattributes'));
+  git(cwd, 'config', '--remove-section', 'filter.evil=x');
+});
+
+test('a git.exe planted in the repo is not used', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
+  const planted = join(people.alex.cwd, 'git.exe');
+  copyFileSync(join(process.env.SystemRoot, 'System32', 'whoami.exe'), planted);
+  try {
+    assert.match(context(hook('alex', 'SessionStart')), /shared through Herd/);
+  } finally {
+    rmSync(planted);
+  }
+});
+
+test('someone removed while their request is arriving is refused', async () => {
+  const token = add('leaver');
+  const request = httpRequest(`${url}/sync`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
+  const status = new Promise((resolve, reject) => request.on('response', (r) => { r.resume(); resolve(r.statusCode); }).on('error', reject));
+  request.write('{"repo":"a/b",');
+  await new Promise((resolve) => setTimeout(resolve, 300)); // the server has checked the token and waits for the rest
+  spawnSync(process.execPath, [SERVER, 'remove', 'leaver'], { env });
+  request.end('"note":{"kind":"decision","text":"too late"}}');
+  assert.equal(await status, 401);
+  const db = new DatabaseSync(env.HERD_DB);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM notes WHERE text = 'too late'").get().n, 0);
+  db.close();
 });
 
 test('an SSH address with a numeric owner keeps the owner', () => {

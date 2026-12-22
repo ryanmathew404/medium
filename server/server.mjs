@@ -34,10 +34,12 @@ db.exec(`
   INSERT OR IGNORE INTO counter VALUES (1, 0);
 `);
 
+const memberOf = (token) => db.prepare('SELECT name FROM members WHERE token_hash = ?').get(hash(token))?.name;
 const hash = (token) => createHash('sha256').update(token).digest('hex');
 const nextRev = () => db.prepare('UPDATE counter SET rev = rev + 1 RETURNING rev').get().rev;
 
 class BadRequest extends Error {}
+class Unauthorized extends Error {}
 
 function text(value, name, max) {
   if (typeof value !== 'string' || !value.trim() || value.length > max) {
@@ -137,13 +139,16 @@ function holders(member, repo, path) {
     .map((h) => ({ member: h.member, branch: h.branch, status: h.status, age: now - h.changed_at }));
 }
 
-function handle(member, body) {
+function handle(token, body) {
   const repo = text(body.repo, 'repo', 300);
-  let since = Number.isSafeInteger(body.since) ? body.since : 0;
-  // A session can be ahead of us only if the database was replaced. Show it everything again.
-  if (since > db.prepare('SELECT rev FROM counter').get().rev) since = 0;
   db.exec('BEGIN IMMEDIATE');
   try {
+    // Checked again here because the person may have been removed while the request was arriving.
+    const member = memberOf(token);
+    if (!member) throw new Unauthorized();
+    let since = Number.isSafeInteger(body.since) ? body.since : 0;
+    // A session can be ahead of us only if the database was replaced. Show it everything again.
+    if (since > db.prepare('SELECT rev FROM counter').get().rev) since = 0;
     if (body.branch !== undefined) report(member, body);
     if (body.note !== undefined) addNote(member, repo, body.note);
     const mine = db.prepare('SELECT status FROM work WHERE member = ? AND repo = ? AND branch = ?')
@@ -180,11 +185,11 @@ function start() {
     const reply = (code, body) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     try {
       const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
-      const member = token && db.prepare('SELECT name FROM members WHERE token_hash = ?').get(hash(token))?.name;
-      if (!member) return reply(401, { error: 'unknown token' });
+      if (!token || !memberOf(token)) throw new Unauthorized();
       if (req.method !== 'POST' || req.url !== '/sync') return reply(404, { error: 'not found' });
-      reply(200, handle(member, await readJson(req)));
+      reply(200, handle(token, await readJson(req)));
     } catch (error) {
+      if (error instanceof Unauthorized) return reply(401, { error: 'unknown token' });
       if (error instanceof BadRequest) return reply(400, { error: error.message });
       console.error(error);
       reply(500, { error: 'server error' });
@@ -207,8 +212,10 @@ if (command === 'add' && /^[\w-]{1,40}$/.test(name ?? '')) {
     process.exitCode = 1;
   }
 } else if (command === 'remove' && name) {
+  db.exec('BEGIN IMMEDIATE');
   db.prepare('DELETE FROM notes WHERE member = ?').run(name);
   const { changes } = db.prepare('DELETE FROM members WHERE name = ?').run(name); // the rest goes with it
+  db.exec('COMMIT');
   console.log(changes ? `Removed ${name}.` : `No teammate called ${name}.`);
 } else if (command === undefined) {
   start();
