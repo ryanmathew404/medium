@@ -138,6 +138,7 @@ function notes(member, repo, since) {
   return rows.map((n) => ({ member: n.member, mine: n.member === member, kind: n.kind, text: n.text, age: now - n.at }));
 }
 
+const OPEN_DAYS = 30 * 86400e3; // an open request is shown this long
 const REQUEST = 'id, sender, recipient, kind, text, state, answer, at';
 const showRequest = (member, r) => ({
   id: r.id, mine: r.sender === member, member: r.sender === member ? r.recipient : r.sender,
@@ -152,8 +153,9 @@ function addRequest(member, repo, ask) {
     .get(text(ask.to, 'to', 40), ask.to)?.name;
   if (!to) return { problem: 'unknown' };
   if (to === member) return { problem: 'self' };
-  // Each one interrupts a person, so nobody can pile them up.
-  const { waiting } = db.prepare("SELECT count(*) AS waiting FROM requests WHERE sender = ? AND recipient = ? AND state = 'waiting'").get(member, to);
+  // Each one interrupts a person, so nobody can pile them up. Counts only the ones still shown.
+  const { waiting } = db.prepare("SELECT count(*) AS waiting FROM requests WHERE repo = ? AND sender = ? AND recipient = ? AND state = 'waiting' AND at > ?")
+    .get(repo, member, to, Date.now() - OPEN_DAYS);
   if (waiting >= 5) return { problem: 'full' };
   return db.prepare('INSERT INTO requests (repo, sender, recipient, kind, text, at, rev) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id')
     .get(repo, member, to, ask.kind, words, Date.now(), nextRev());
@@ -185,7 +187,7 @@ function requests(member, repo, since) {
         (state IN ('waiting', 'accepted') AND ? IN (sender, recipient) AND at > ?)
         OR (state IN ('declined', 'done') AND sender = ? AND (at > ? OR rev >
           coalesce((SELECT rev FROM reads WHERE member = ? AND repo = ?), 0)))) ORDER BY rev DESC LIMIT 20`)
-      .all(repo, member, now - 30 * 86400e3, member, now - 86400e3, member, repo);
+      .all(repo, member, now - OPEN_DAYS, member, now - 86400e3, member, repo);
   return rows.map((r) => showRequest(member, r));
 }
 

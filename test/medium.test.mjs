@@ -56,7 +56,7 @@ function tool(who, name, args = {}) {
 }
 
 // Like tool(), but answers the plugin's question to the user the way Claude Code does: accept, decline or cancel.
-async function toolAsking(who, name, args, action) {
+async function toolAsking(who, name, args, action, meanwhile) {
   const child = spawn(process.execPath, [CLIENT, 'mcp'], { cwd: people[who].cwd, env: clientEnv(who) });
   const send = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
   const questions = [];
@@ -67,6 +67,7 @@ async function toolAsking(who, name, args, action) {
       if (message.id === 1) send({ id: 2, method: 'tools/call', params: { name, arguments: args } });
       if (message.method === 'elicitation/create') {
         questions.push(message.params.message);
+        await meanwhile?.();
         send({ id: message.id, result: { action } });
       }
       if (message.id === 2) return { text: message.result.content[0].text, isError: !!message.result.isError, questions };
@@ -661,3 +662,24 @@ for (const [name, start] of [['Pi', startPi], ['OpenCode', startOpenCode]]) {
     assert.equal(agent.seen.questions.length, 4);
   });
 }
+
+test('two sessions cannot both decide or answer the same request', async () => {
+  const { asked: { id } } = await request('alex', { ask: { to: 'sam', kind: 'question', text: 'x' } });
+  const late = await toolAsking('sam', 'open_request', { id }, 'decline', () => request('sam', { request: { id, action: 'accept' } }));
+  assert.match(late.text, /already decided in another session/);
+  const blank = await toolAsking('sam', 'answer_request', { id, text: '\u200b\u2800' }, 'accept');
+  assert.match(blank.text, /1 to 2000 characters/);
+  assert.equal(blank.questions.length, 0);
+  const second = await toolAsking('sam', 'answer_request', { id, text: 'B' }, 'accept', () => request('sam', { request: { id, action: 'done', answer: 'A' } }));
+  assert.equal(second.isError, true);
+  assert.match(second.text, /this was not sent/);
+});
+
+test('requests too old to be shown do not use up the limit', async () => {
+  const ask = () => request('alex', { ask: { to: 'sam', kind: 'task', text: 'x' } });
+  while ((await ask()).asked.id);
+  const db = new DatabaseSync(env.MEDIUM_DB);
+  db.prepare("UPDATE requests SET at = ? WHERE sender = 'alex' AND state = 'waiting'").run(Date.now() - 31 * 86400e3);
+  db.close();
+  assert.ok((await ask()).asked.id);
+});

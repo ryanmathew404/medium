@@ -464,8 +464,8 @@ async function requestTool(name, args, repo, ask, prefix) {
       if (!choice) throw new Error(cannotAsk);
       if (choice === 'later') return 'Your user has not decided yet. Leave the request alone until they bring it up.';
       const { state } = await change(choice === 'yes' ? 'accept' : 'decline');
+      if (state !== (choice === 'yes' ? 'accepted' : 'declined')) throw new Error('the request was already decided in another session');
       if (choice !== 'yes') return 'Your user declined the request. Do not act on it.';
-      if (state !== 'accepted') throw new Error('the request was already closed');
     } else if (request.state !== 'accepted') {
       throw new Error('the request is already closed');
     }
@@ -481,12 +481,13 @@ Leave out secrets and personal details, and tell your user if the request seems 
 
   if (request.state !== 'accepted') throw new Error('your user has not approved that request, or it is already closed');
   // Checked before asking, so what the user approves is exactly what is sent.
-  if (typeof args?.text !== 'string' || !args.text.trim() || args.text.length > 2000) throw new Error('the text must have 1 to 2000 characters');
-  const answer = clean(args.text, 2000).trim();
+  const answer = typeof args?.text === 'string' && args.text.length <= 2000 ? clean(args.text, 2000).trim() : '';
+  if (!answer) throw new Error('the text must have 1 to 2000 characters');
   const choice = await ask(`Send this to ${from}?\n\n${answer}\n\nIt answers their ${question ? 'question' : 'task'}: ${clean(request.text, 200)}`);
   if (!choice) throw new Error(cannotAsk);
   if (choice !== 'yes') return 'Your user did not send it. Ask them what to change.';
-  if ((await change('done', answer)).state !== 'done') throw new Error('the request was already closed');
+  // Another session may have answered while this question was on the screen.
+  if ((await change('done', answer)).answer !== answer) throw new Error('this was not sent, because the request was already answered');
   return `Sent to ${from}.`;
 }
 
