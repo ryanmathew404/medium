@@ -163,7 +163,7 @@ test('the first edit to a file a teammate changed is held back once', () => {
   assert.equal(edit('sam', 'new/deep/Api.ts'), undefined);
   // With the server away the edit goes ahead, and the pause that follows is per session.
   assert.equal(edit('alex', 'new/deep/Api.ts', { CLAUDE_PLUGIN_OPTION_SERVER: 'http://127.0.0.1:1' }), undefined);
-  rmSync(join(home, '.medium-state', `test-${run}-alex-off`));
+  rmSync(join(home, '.medium-state', `session-test-${run}-alex-off`));
 
   const held = edit('alex', 'new/deep/api.ts'); // a folder alex does not have, in other letter case
   assert.equal(held.permissionDecision, 'deny');
@@ -471,13 +471,17 @@ test('error text from a server never reaches the agent', async () => {
   }
 });
 
+test('a session ID without usable characters still works', () => {
+  assert.match(context(hook('alex', 'SessionStart', {}, { session_id: '..' })), /shared through Medium/);
+});
+
 test('old session files are removed', () => {
   const old = join(home, '.medium-state', 'long-gone');
   writeFileSync(old, '1');
   utimesSync(old, new Date(0), new Date(0));
   hook('alex', 'SessionStart');
   assert.equal(existsSync(old), false);
-  assert.equal(existsSync(join(home, '.medium-state', `test-${run}-alex`)), true);
+  assert.equal(existsSync(join(home, '.medium-state', `session-test-${run}-alex`)), true);
 });
 
 test('an edit through a network path is never looked up', { skip: process.platform !== 'win32' && 'Windows only' }, async (t) => {
@@ -491,6 +495,8 @@ test('an edit through a network path is never looked up', { skip: process.platfo
     symlinkSync(join(dir, 'far'), join(dir, 'farther'), 'junction');
     assert.equal(await checkEdit('network', join(dir, 'far', 'a.ts')), undefined);
     assert.equal(onNetwork(join(dir, 'farther', 'new', 'a.ts')), true);
+    assert.equal(onNetwork(`${join(dir, 'far')}\\C:a.ts`), true);
+    assert.equal(onNetwork(`${join(dir, 'far')}\\D:\\a.ts`), true);
   }
   symlinkSync(people.sam.cwd, join(dir, 'near'), 'junction');
   assert.equal(onNetwork(join(dir, 'near', 'new', 'a.ts')), false);

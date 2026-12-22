@@ -224,7 +224,7 @@ const intro = (prefix) => `This repo is shared through Medium: teammates' coding
 const stateFolder = () => join(homedir(), '.medium-state');
 function sessionFile(session, name) {
   mkdirSync(stateFolder(), { recursive: true, mode: 0o700 });
-  return join(stateFolder(), `${String(session).replace(/[^\w-]/g, '')}${name}`);
+  return join(stateFolder(), `session-${String(session).replace(/[^\w-]/g, '')}${name}`);
 }
 function forgetOldSessions() {
   for (const name of readdirSync(stateFolder())) {
@@ -245,7 +245,8 @@ export function onNetwork(file, links = 0) {
     path = join(path, name);
     let target;
     try { target = readlinkSync(path); } catch { continue; } // not a link, or not there
-    return onNetwork(resolve(dirname(path), target, ...names.slice(i + 1)), links + 1);
+    // join, because resolve would take a name like "C:a.ts" as a drive and drop the target.
+    return onNetwork(join(resolve(dirname(path), target), ...names.slice(i + 1)), links + 1);
   }
   return false;
 }
