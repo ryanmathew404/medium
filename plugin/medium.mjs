@@ -1,10 +1,12 @@
 // Connects Medium to Claude Code.
 //   node medium.mjs hook   called by Claude Code hooks: reports your files, returns teammates' news
-//   node medium.mjs mcp    the team_status, set_status and tell_teammate tools
+//   node medium.mjs mcp    the tools
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { callTool, checkEdit, TOOLS, update } from './core.mjs';
 
+const VERSIONS = ['2025-11-25', '2025-06-18']; // of the tool protocol, newest first
 const MOMENTS = { SessionStart: 'start', UserPromptSubmit: 'prompt', PostToolUse: 'work' };
 
 async function hook() {
@@ -23,21 +25,35 @@ async function hook() {
 }
 
 function mcp() {
+  let canAsk = false;
+  const asking = new Map(); // id of a question on the user's screen -> what to do with the answer
   const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+  // Claude Code shows this as its own dialog, whatever the permission mode. In a session without a user it cancels it.
+  const ask = (message) => canAsk && new Promise((resolve) => {
+    const id = `ask-${randomUUID()}`;
+    asking.set(id, ({ result }) => resolve({ accept: 'yes', decline: 'no', cancel: 'later' }[result?.action]));
+    send({ id, method: 'elicitation/create', params: { message, requestedSchema: { type: 'object', properties: {} } } });
+  });
   createInterface({ input: process.stdin }).on('line', async (line) => {
     let request;
     try { request = JSON.parse(line); } catch { return; }
     const { id, method, params } = request;
-    if (id === undefined || !method) return; // notifications need no answer
+    if (id === undefined) return; // notifications need no answer
+    if (!method) {
+      asking.get(id)?.(request);
+      asking.delete(id);
+      return;
+    }
     if (method === 'initialize') {
-      send({ id, result: { protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'medium', version: '0.3.0' } } });
+      canAsk = !!params?.capabilities?.elicitation;
+      send({ id, result: { protocolVersion: VERSIONS.includes(params?.protocolVersion) ? params.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'medium', version: '0.4.0' } } });
     } else if (method === 'ping') {
       send({ id, result: {} });
     } else if (method === 'tools/list') {
       send({ id, result: { tools: TOOLS } });
     } else if (method === 'tools/call') {
       try {
-        send({ id, result: { content: [{ type: 'text', text: await callTool(params?.name, params?.arguments, process.env.CLAUDE_PROJECT_DIR || process.cwd()) }] } });
+        send({ id, result: { content: [{ type: 'text', text: await callTool(params?.name, params?.arguments, process.env.CLAUDE_PROJECT_DIR || process.cwd(), ask) }] } });
       } catch (error) {
         send({ id, result: { isError: true, content: [{ type: 'text', text: `Medium: ${error.message}.` }] } });
       }

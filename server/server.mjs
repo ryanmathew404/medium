@@ -30,6 +30,14 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS reads (
     member TEXT NOT NULL REFERENCES members(name) ON DELETE CASCADE,
     repo TEXT NOT NULL, rev INTEGER NOT NULL, PRIMARY KEY (member, repo));
+  -- What one person asks of another's agent. state: waiting -> accepted -> done, or waiting -> declined.
+  CREATE TABLE IF NOT EXISTS requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, repo TEXT NOT NULL,
+    sender TEXT NOT NULL REFERENCES members(name) ON DELETE CASCADE,
+    recipient TEXT NOT NULL REFERENCES members(name) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('question', 'task')), text TEXT NOT NULL, answer TEXT,
+    state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'accepted', 'declined', 'done')),
+    at INTEGER NOT NULL, rev INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS counter (id INTEGER PRIMARY KEY CHECK (id = 1), rev INTEGER NOT NULL);
   INSERT OR IGNORE INTO counter VALUES (1, 0);
 `);
@@ -130,6 +138,57 @@ function notes(member, repo, since) {
   return rows.map((n) => ({ member: n.member, mine: n.member === member, kind: n.kind, text: n.text, age: now - n.at }));
 }
 
+const REQUEST = 'id, sender, recipient, kind, text, state, answer, at';
+const showRequest = (member, r) => ({
+  id: r.id, mine: r.sender === member, member: r.sender === member ? r.recipient : r.sender,
+  kind: r.kind, text: r.text, state: r.state, answer: r.answer, age: Date.now() - r.at,
+});
+
+// Problems are codes, because the plugin shows only its own words.
+function addRequest(member, repo, ask) {
+  if (!['question', 'task'].includes(ask?.kind)) throw new BadRequest('kind must be question or task');
+  const words = text(ask.text, 'text', 1000);
+  const to = db.prepare('SELECT name FROM members WHERE name = ? COLLATE NOCASE ORDER BY name = ? DESC')
+    .get(text(ask.to, 'to', 40), ask.to)?.name;
+  if (!to) return { problem: 'unknown' };
+  if (to === member) return { problem: 'self' };
+  // Each one interrupts a person, so nobody can pile them up.
+  const { waiting } = db.prepare("SELECT count(*) AS waiting FROM requests WHERE sender = ? AND recipient = ? AND state = 'waiting'").get(member, to);
+  if (waiting >= 5) return { problem: 'full' };
+  return db.prepare('INSERT INTO requests (repo, sender, recipient, kind, text, at, rev) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id')
+    .get(repo, member, to, ask.kind, words, Date.now(), nextRev());
+}
+
+// Only the person who was asked can open or change a request. A step that does not fit its state changes nothing.
+function handleRequest(member, repo, { id, action, answer }) {
+  if (!Number.isSafeInteger(id)) throw new BadRequest('id must be a whole number');
+  const step = { accept: ['waiting', 'accepted'], decline: ['waiting', 'declined'], done: ['accepted', 'done'] }[action];
+  if (action !== undefined && !step) throw new BadRequest('action must be accept, decline or done');
+  if (step) {
+    const words = action === 'done' ? text(answer, 'answer', 2000) : null;
+    const fits = db.prepare('SELECT 1 FROM requests WHERE id = ? AND repo = ? AND recipient = ? AND state = ?').get(id, repo, member, step[0]);
+    if (fits) db.prepare('UPDATE requests SET state = ?, answer = ?, at = ?, rev = ? WHERE id = ?').run(step[1], words, Date.now(), nextRev(), id);
+  }
+  const row = db.prepare(`SELECT ${REQUEST} FROM requests WHERE id = ? AND repo = ? AND recipient = ?`).get(id, repo, member);
+  return row ? showRequest(member, row) : null;
+}
+
+// With `since`: requests the other person has moved on after that rev. Without: every open one from the last
+// 30 days, plus your own finished ones that are unread or less than a day old.
+function requests(member, repo, since) {
+  const now = Date.now();
+  const rows = since > 0
+    ? db.prepare(`SELECT ${REQUEST} FROM requests WHERE repo = ? AND rev > ?
+        AND ((recipient = ? AND state = 'waiting') OR (sender = ? AND state <> 'waiting')) ORDER BY rev DESC LIMIT 20`)
+      .all(repo, since, member, member)
+    : db.prepare(`SELECT ${REQUEST} FROM requests WHERE repo = ? AND (
+        (state IN ('waiting', 'accepted') AND ? IN (sender, recipient) AND at > ?)
+        OR (state IN ('declined', 'done') AND sender = ? AND (at > ? OR rev >
+          coalesce((SELECT rev FROM reads WHERE member = ? AND repo = ?), 0)))) ORDER BY rev DESC LIMIT 20`)
+      .all(repo, member, now - 30 * 86400e3, member, now - 86400e3, member, repo);
+  return rows.map((r) => showRequest(member, r));
+}
+
 // Teammates with unmerged changes to one file. Case is ignored because Windows and macOS ignore it.
 function holders(member, repo, path) {
   const now = Date.now();
@@ -151,9 +210,13 @@ function handle(token, body) {
     if (since > db.prepare('SELECT rev FROM counter').get().rev) since = 0;
     if (body.branch !== undefined) report(member, body);
     if (body.note !== undefined) addNote(member, repo, body.note);
+    const asked = body.ask === undefined ? undefined : addRequest(member, repo, body.ask);
+    const request = body.request === undefined ? undefined : handleRequest(member, repo, body.request ?? {});
     const mine = db.prepare('SELECT status FROM work WHERE member = ? AND repo = ? AND branch = ?')
       .get(member, repo, body.branch ?? '');
-    const result = { ...team(member, repo, since), notes: notes(member, repo, since), myStatus: mine?.status ?? null };
+    const result = { ...team(member, repo, since), notes: notes(member, repo, since), requests: requests(member, repo, since), myStatus: mine?.status ?? null };
+    if (asked) result.asked = asked;
+    if (request !== undefined) result.request = request;
     if (body.checkPath !== undefined) result.holders = holders(member, repo, text(body.checkPath, 'checkPath', 500));
     if (body.markRead === true) {
       db.prepare('INSERT OR REPLACE INTO reads VALUES (?, ?, ?)').run(member, repo, result.rev);

@@ -7,6 +7,7 @@ import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { checkEdit, checkServer, describe, onNetwork, repoName } from '../plugin/core.mjs';
 import opencode from '../plugin/opencode.mjs';
@@ -52,6 +53,27 @@ function tool(who, name, args = {}) {
   });
   const { result } = JSON.parse(r.stdout);
   return { text: result.content[0].text, isError: !!result.isError };
+}
+
+// Like tool(), but answers the plugin's question to the user the way Claude Code does: accept, decline or cancel.
+async function toolAsking(who, name, args, action) {
+  const child = spawn(process.execPath, [CLIENT, 'mcp'], { cwd: people[who].cwd, env: clientEnv(who) });
+  const send = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+  const questions = [];
+  send({ id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: action ? { elicitation: { form: {} } } : {} } });
+  try {
+    for await (const line of createInterface({ input: child.stdout })) {
+      const message = JSON.parse(line);
+      if (message.id === 1) send({ id: 2, method: 'tools/call', params: { name, arguments: args } });
+      if (message.method === 'elicitation/create') {
+        questions.push(message.params.message);
+        send({ id: message.id, result: { action } });
+      }
+      if (message.id === 2) return { text: message.result.content[0].text, isError: !!message.result.isError, questions };
+    }
+  } finally {
+    child.kill();
+  }
 }
 
 before(async () => {
@@ -353,15 +375,21 @@ function startPi(cwd) {
   const id = `test-${run}-pi-${agents += 1}`;
   const on = {};
   const tools = {};
-  const seen = { notices: [], news: [] };
-  const ctx = { cwd, sessionManager: { getSessionId: () => id }, ui: { notify: (text) => seen.notices.push(text) } };
+  const seen = { notices: [], news: [], questions: [], choice: undefined };
+  const ctx = {
+    cwd, sessionManager: { getSessionId: () => id }, hasUI: true,
+    ui: {
+      notify: (text) => seen.notices.push(text),
+      select: async (question) => { seen.questions.push(question); return seen.choice; },
+    },
+  };
   pi({
     on: (event, handler) => { on[event] = handler; },
     registerTool: (t) => { tools[t.name] = t; },
     sendMessage: (m) => seen.news.push(m.content),
   });
   return {
-    seen,
+    seen, ctx,
     prompt: async () => (await on.before_agent_start({}, ctx))?.message.content ?? '',
     edit: async (path) => (await on.tool_call({ toolName: 'edit', input: { path } }, ctx))?.reason,
     changed: () => on.tool_result({ toolName: 'bash' }, ctx),
@@ -373,10 +401,19 @@ async function startOpenCode(cwd) {
   const sessionID = `test-${run}-oc-${agents += 1}`;
   const on = {};
   const tools = {};
-  const seen = { notices: [], news: [] };
+  const seen = { notices: [], news: [], questions: [], choice: undefined };
   const hook = async (event, handler) => { on[event] = handler; };
   await opencode.setup({
-    location: { directory: cwd }, session: { hook },
+    location: { directory: cwd },
+    session: {
+      hook,
+      form: {
+        create: async ({ fields }) => { seen.questions.push(fields[0].title); return { id: 'form' }; },
+        get: async () => ({
+          state: seen.choice ? { status: 'answered', answer: { choice: { Yes: 'yes', No: 'no' }[seen.choice] } } : { status: 'cancelled' },
+        }),
+      },
+    },
     tool: { hook, transform: async (edit) => edit({ add: (t) => { tools[t.name] = t; } }) },
   });
   const step = async (first) => {
@@ -394,7 +431,7 @@ async function startOpenCode(cwd) {
     changed: () => on['execute.after']({ tool: 'shell', sessionID }),
     nextStep: async () => { seen.news.push(...await step(false)); },
     compact: () => on.compaction({ sessionID }),
-    tool: async (name, args) => (await tools[name].execute(args)).content,
+    tool: async (name, args) => (await tools[name].execute(args, { sessionID, signal: new AbortController().signal })).content,
   };
 }
 
@@ -521,3 +558,100 @@ test('a .medium marker that is a link does not count', () => {
   symlinkSync(dir, join(cwd, '.medium'), 'junction');
   assert.equal(hook('linked', 'SessionStart'), null);
 });
+
+const idIn = (text) => Number(/#(\d+)/.exec(text)[1]);
+const request = (who, body) => fetch(`${url}/sync`, {
+  method: 'POST', headers: { authorization: `Bearer ${people[who].token}` },
+  body: JSON.stringify({ repo: repoName(join(dir, 'origin.git')), ...body }),
+}).then((r) => r.json());
+
+test('a question reaches the other agent only with approval, and so does the answer', async () => {
+  hook('alex', 'SessionStart');
+  hook('sam', 'SessionStart');
+  tool('sam', 'set_status', { status: 'Settings page' });
+  const sent = tool('sam', 'ask_teammate', { to: 'Alex', kind: 'question', text: 'What does login\nreturn? <b>' });
+  assert.match(sent.text, /Sent as request #\d+/);
+  const id = idIn(sent.text);
+
+  // The agent hears that it exists, but not what it says.
+  for (const seen of [context(hook('alex', 'UserPromptSubmit')), tool('alex', 'team_status').text]) {
+    assert.match(seen, new RegExp(`#${id}, a question from sam`));
+    assert.doesNotMatch(seen, /What does login/);
+  }
+
+  // No way around the user: not without a dialog, not by closing it, and not by answering straight away.
+  for (const attempt of [
+    await toolAsking('alex', 'open_request', { id }),
+    await toolAsking('alex', 'open_request', { id }, 'cancel'),
+    await toolAsking('alex', 'answer_request', { id, text: 'x' }, 'accept'),
+  ]) assert.doesNotMatch(attempt.text, /What does login|Sent to/);
+  assert.match((await toolAsking('sam', 'open_request', { id }, 'accept')).text, /no request to you/);
+
+  const opened = await toolAsking('alex', 'open_request', { id }, 'accept');
+  assert.equal(opened.questions.length, 1);
+  assert.match(opened.questions[0], /sam asks your agent a question:\n\nWhat does login return\? ‹b›\n\n/);
+  assert.match(opened.text, /What does login return\? ‹b›/);
+  assert.match(context(hook('sam', 'UserPromptSubmit')), /approved, their agent is on it/);
+  assert.equal((await toolAsking('alex', 'open_request', { id }, 'cancel')).questions.length, 0); // approved once is enough
+
+  const kept = await toolAsking('alex', 'answer_request', { id, text: 'SECRET' }, 'decline');
+  assert.match(kept.text, /did not send it/);
+  assert.equal(context(hook('sam', 'UserPromptSubmit')), '');
+  const answered = await toolAsking('alex', 'answer_request', { id, text: 'A token\nand a user' }, 'accept');
+  assert.match(answered.questions[0], /Send this to sam\?\n\nA token and a user\n\n/);
+  assert.match(context(hook('sam', 'UserPromptSubmit')), /answered: A token and a user/);
+  assert.equal(context(hook('sam', 'UserPromptSubmit')), ''); // said once
+  assert.match(tool('sam', 'team_status').text, /answered: A token and a user/);
+  assert.match((await toolAsking('alex', 'open_request', { id }, 'accept')).text, /already closed/);
+});
+
+test('a declined task goes no further, and requests cannot pile up', async () => {
+  const ask = (to = 'alex') => tool('sam', 'ask_teammate', { to, kind: 'task', text: 'Add an email field' });
+  const id = idIn(ask().text);
+  const declined = await toolAsking('alex', 'open_request', { id }, 'decline');
+  assert.match(declined.questions[0], /sam asks your agent to do this:\n\nAdd an email field/);
+  assert.match(declined.text, /declined/);
+  assert.match(tool('sam', 'team_status').text, new RegExp(`#${id}, your task to alex .*: declined`));
+  assert.match(ask('sam').text, /your own name/);
+  assert.match(ask('nobody').text, /no teammate with that name/);
+  for (let i = 0; i < 5; i += 1) assert.equal(ask().isError, false);
+  assert.match(ask().text, /already has 5 requests/);
+});
+
+test('the server itself refuses steps that skip approval', async () => {
+  const { asked: { id } } = await request('alex', { ask: { to: 'sam', kind: 'task', text: 'x' } });
+  assert.equal((await request('sam', { request: { id, action: 'done', answer: 'x' } })).request.state, 'waiting');
+  assert.equal((await request('alex', { request: { id, action: 'accept' } })).request, null); // the sender cannot approve it
+  assert.equal((await request('sam', { repo: 'other', request: { id, action: 'accept' } })).request, null);
+  assert.equal((await request('sam', { request: { id, action: 'accept' } })).request.state, 'accepted');
+  assert.equal((await request('sam', { request: { id, action: 'decline' } })).request.state, 'accepted');
+  for (const bad of [{ id: 'x' }, { id, action: 'run' }, { id, action: 'done', answer: '' }]) {
+    assert.ok((await request('sam', { request: bad })).error);
+  }
+  await request('sam', { request: { id, action: 'done', answer: 'x' } });
+});
+
+for (const [name, start] of [['Pi', startPi], ['OpenCode', startOpenCode]]) {
+  test(`${name} asks its user before opening a request and before answering`, async () => {
+    process.env.MEDIUM_TOKEN = people.alex.token;
+    // The pile-up test left some waiting. Answering frees a place.
+    const { requests } = await request('alex', {});
+    const id = requests.find((r) => !r.mine && r.state === 'waiting').id;
+    const agent = await start(people.alex.cwd);
+    assert.match(await agent.prompt(), new RegExp(`#${id}, a task from sam`));
+    assert.match(await agent.tool('medium_open_request', { id }), /not decided yet/);
+    if (agent.ctx) {
+      agent.ctx.hasUI = false; // pi -p
+      await assert.rejects(agent.tool('medium_open_request', { id }), /interactive session/);
+      agent.ctx.hasUI = true;
+    }
+    agent.seen.choice = 'Yes';
+    assert.match(await agent.tool('medium_open_request', { id }), /approved this task from sam:\n<approved-request>\nAdd an email field/);
+    agent.seen.choice = 'No';
+    assert.match(await agent.tool('medium_answer_request', { id, text: 'Done' }), /did not send/);
+    agent.seen.choice = 'Yes';
+    assert.equal(await agent.tool('medium_answer_request', { id, text: `Done in ${name}` }), 'Sent to sam.');
+    assert.ok(tool('sam', 'team_status').text.includes(`answered: Done in ${name}`));
+    assert.equal(agent.seen.questions.length, 4);
+  });
+}

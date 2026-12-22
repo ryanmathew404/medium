@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { callTool, createSessions, TOOLS } from './core.mjs';
 
 const PREFIX = 'medium_';
+const CHOICES = { Yes: 'yes', No: 'no', 'Decide later': 'later' };
 
 export default function medium(pi) {
   const sessions = createSessions(PREFIX);
@@ -13,9 +14,10 @@ export default function medium(pi) {
 
   for (const { name, description, inputSchema } of TOOLS) {
     pi.registerTool({
-      name: PREFIX + name, label: `Medium ${name.replace('_', ' ')}`, description, parameters: inputSchema,
-      async execute(_id, params, _signal, _onUpdate, ctx) {
-        return { content: [{ type: 'text', text: await callTool(name, params, ctx.cwd) }], details: {} };
+      name: PREFIX + name, label: `Medium ${name.replaceAll('_', ' ')}`, description, parameters: inputSchema,
+      async execute(_id, params, signal, _onUpdate, ctx) {
+        const ask = async (question) => ctx.hasUI ? CHOICES[await ctx.ui.select(question, Object.keys(CHOICES), { signal })] ?? 'later' : undefined;
+        return { content: [{ type: 'text', text: await callTool(name, params, ctx.cwd, ask) }], details: {} };
       },
     });
   }

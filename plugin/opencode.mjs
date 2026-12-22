@@ -12,6 +12,27 @@ function filesIn(input) {
   return [...input.patchText.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): *(.+?)\s*$/gm)].map((line) => line[1]);
 }
 
+// Shows the user a form. A form is used because OpenCode's permission prompts can be set to approve themselves.
+async function askUser(form, sessionID, signal, message) {
+  const { id: formID } = await form.create({
+    sessionID, title: 'Medium',
+    fields: [{
+      key: 'choice', type: 'string', title: message, required: true, custom: false,
+      options: [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'later', label: 'Decide later' }],
+    }],
+  });
+  for (;;) {
+    if (signal.aborted) {
+      await form.cancel({ sessionID, formID }).catch(() => {});
+      return 'later';
+    }
+    const { state } = await form.get({ sessionID, formID });
+    if (state.status === 'answered') return state.answer.choice;
+    if (state.status === 'cancelled') return 'later';
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+}
+
 export default {
   id: 'medium',
   async setup(ctx) {
@@ -23,7 +44,9 @@ export default {
       for (const { name, description, inputSchema } of TOOLS) {
         editor.add({
           name: PREFIX + name, description, input: inputSchema, options: { codemode: false },
-          execute: async (input) => ({ content: await callTool(name, input, cwd) }),
+          execute: async (input, { sessionID, signal }) => ({
+            content: await callTool(name, input, cwd, (message) => askUser(ctx.session.form, sessionID, signal, message)),
+          }),
         });
       }
     });
