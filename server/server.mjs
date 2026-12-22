@@ -1,7 +1,8 @@
 // Shared server: who is working on what. No dependencies, one SQLite file.
 //   node server.mjs                 start (HOST, PORT and HERD_DB are optional)
 //   node server.mjs add <name>      create a teammate, print their token once
-//   node server.mjs remove <name>   revoke a teammate
+//   node server.mjs remove <name>   revoke a teammate and delete what they shared
+// Every token can see every repo on the server, so run one server per team.
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes } from 'node:crypto';
@@ -206,7 +207,8 @@ if (command === 'add' && /^[\w-]{1,40}$/.test(name ?? '')) {
     process.exitCode = 1;
   }
 } else if (command === 'remove' && name) {
-  const { changes } = db.prepare('DELETE FROM members WHERE name = ?').run(name);
+  db.prepare('DELETE FROM notes WHERE member = ?').run(name);
+  const { changes } = db.prepare('DELETE FROM members WHERE name = ?').run(name); // the rest goes with it
   console.log(changes ? `Removed ${name}.` : `No teammate called ${name}.`);
 } else if (command === undefined) {
   start();

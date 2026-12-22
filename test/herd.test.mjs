@@ -2,7 +2,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -224,8 +224,12 @@ test('removed teammates and bad requests are refused', async () => {
   assert.deepEqual(await files('late', now - 500), ['newer']);
   assert.deepEqual(await files('clock-fixed', now - 3600e3), ['clock-fixed']);
   assert.equal(await post('{"repo":"a/b","branch":"x","files":[{"path":"a"}]}'), 400);
+  await post('{"repo":"a/b","note":{"kind":"decision","text":"planted"}}');
   spawnSync(process.execPath, [SERVER, 'remove', 'temp'], { env });
   assert.equal(await post('{"repo":"a/b"}'), 401);
+  const db = new DatabaseSync(env.HERD_DB);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM notes WHERE text = 'planted'").get().n, 0);
+  db.close();
 });
 
 test('teammate text cannot break out of its line', () => {
@@ -238,6 +242,24 @@ test('repo names match across clone styles and drop passwords', () => {
   for (const remote of ['https://github.com/Me/App.git', 'git@github.com:me/app.git', 'ssh://git@github.com:22/me/app', 'https://user:secret@github.com/me/app/', 'https://me@work.com:p@ss@github.com/me/app.git', 'ssh://git@github.com:22/me/app.git']) {
     assert.equal(repoName(remote), 'github.com/me/app', remote);
   }
+});
+
+test('an address that does not parse cleanly never leaks its password', () => {
+  for (const remote of ['https://user:se/cret@github.com/me/app.git', 'https://user:123/cret@github.com/me/app.git', 'user:cret@github.com:me/app', 'https://']) {
+    assert.equal(repoName(remote), null, remote);
+  }
+  assert.equal(repoName('https://github.com/me/app.git?token=secret'), 'github.com/me/app');
+});
+
+test('checking a repo does not start programs named in its settings', () => {
+  const { cwd } = people.alex;
+  const mark = join(dir, 'ran').replaceAll('\\', '/');
+  git(cwd, 'config', 'core.fsmonitor', `touch '${mark}'; false`);
+  hook('alex', 'UserPromptSubmit');
+  assert.equal(existsSync(mark), false);
+  spawnSync('git', ['status'], { cwd });
+  assert.equal(existsSync(mark), true); // plain git does start it, so the check above means something
+  git(cwd, 'config', '--unset', 'core.fsmonitor');
 });
 
 test('an SSH address with a numeric owner keeps the owner', () => {

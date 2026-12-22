@@ -17,7 +17,7 @@ Everyone keeps their own computer, branch and Claude account. A small server tha
 
 ```
 Herd: this edit was held back once because a teammate has changes to src/api.js that are not merged yet:
-- sam changed it 4 min ago on branch login, working on: Adding login
+- sam changed it 4 min ago on branch login
 ```
 
 ## What it does
@@ -26,7 +26,7 @@ Herd: this edit was held back once because a teammate has changes to src/api.js 
 - **File tracking:** teammates see the names of files you've changed but not merged.
 - **Same-file warning:** the first edit to a file your teammate has changed is held back once. If you say go ahead, it goes through.
 - **Messages:** say "tell Alex the login API is ready". Alex's Claude passes it on, and is told not to act on it.
-- **Decisions:** things both sides must match, such as an API shape, are shown at the start of every session.
+- **Decisions:** things both sides must match, such as an API shape, are shown at the start of every session. Claude uses them as facts about the code and tells you when it relies on one.
 
 Updates reach Claude when a session starts, when you send a prompt, and while it works, after it edits a file or runs a command. An idle Claude catches up on your next prompt.
 
@@ -43,7 +43,7 @@ node server/server.mjs add sam
 node server/server.mjs add alex
 ```
 
-Each `add` prints that person's token once. Send it to them privately, because anyone with a token can read and post updates.
+Each `add` prints that person's token once. Send it to them privately, because anyone with a token can read and post updates for every repo on that server. Run a separate server for each team (set a different `PORT` and `HERD_DB`).
 
 Now choose how your teammates will reach the server.
 
@@ -94,7 +94,7 @@ Open Claude Code in the shared repo and ask "what is my team working on?" If the
 | Your status line, messages and decisions, as written by your Claude | Your full prompts and Claude's replies |
 | Names of changed files that aren't merged, except those ignored by git | Your Claude login |
 
-All of it goes only to the server you run. Teammates' text is always marked as information rather than instructions, and Claude is told never to act on it. Still, only give tokens to people you trust.
+All of it goes only to the server you run. Teammates' text is always marked as information rather than instructions, and Claude is told never to act on requests in it. That lowers the risk but can't remove it, so only give tokens to people you trust.
 
 ## Limits
 
@@ -109,7 +109,7 @@ All of it goes only to the server you run. Teammates' text is always marked as i
 | To do this | Run |
 |---|---|
 | Add someone | `node server/server.mjs add <name>` |
-| Remove someone and cancel their token | `node server/server.mjs remove <name>` |
+| Remove someone, cancel their token and delete what they shared, including decisions | `node server/server.mjs remove <name>` |
 
 Settings are environment variables: `HOST` (default `127.0.0.1`), `PORT` (default `4747`) and `HERD_DB` (default `herd.db` in the current folder).
 
