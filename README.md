@@ -34,7 +34,18 @@ Medium: this edit was held back once because a teammate has changes to src/api.j
 - **File tracking:** teammates see the names of files you've changed but not merged.
 - **Same-file warning:** the first edit to a file your teammate has changed is held back once. If you say go ahead, it goes through.
 - **Messages:** say "tell Alex the login API is ready". Alex's agent passes it on, and is told not to act on it.
+- **Questions:** say "ask Sam's agent what login returns on an error". Sam approves the question, Sam's agent looks it up, and Sam approves the answer before it comes back to you.
+- **Handing over a task:** say "ask Alex's agent to add an email field to the user API". Nothing starts until Alex approves it.
 - **Decisions:** things both sides must match, such as an API shape, are shown at the start of every session. Your agent uses them as facts about the code and tells you when it relies on one.
+
+### How approval works
+
+When a teammate sends a question or task, your agent is told that it exists but not what it says. It then opens a prompt that shows *you* the text. The plugin shows this prompt itself, so your agent can't answer it, reword it or skip it, even if you let it run without asking for permissions. The reply works the same way: you see the exact text before it is sent.
+
+- Say no, and your teammate is told you declined. Close the prompt or choose to decide later, and the request stays open.
+- Approving a task lets your agent start on it in your copy of the repo. Its usual permission settings still apply.
+- For a question, your agent is told not to change anything. That is an instruction to the agent and not a lock.
+- If nobody is there to answer, for example in `claude -p`, `pi -p` or `opencode run`, the request stays closed.
 
 Updates reach your agent when a session starts, when you send a prompt, and while it works, after it edits a file or runs a command. An idle agent catches up on your next prompt.
 
@@ -88,7 +99,7 @@ Add an empty file called `.medium` to the root of the repo you're building toget
 
 Enter the server address and your own token when asked, then restart Claude Code. If it doesn't ask, or you need to change them later, run `/plugin configure medium@medium`.
 
-The first time Claude shares a status or sends a message, you can choose to always allow it. Leave messages on ask if you want to check each one first.
+The first time Claude uses one of Medium's tools, you can choose to always allow it. Leave `tell_teammate` and `ask_teammate` on ask if you want to check what is sent. Always allowing `open_request` and `answer_request` is fine, because they show you their own prompt every time.
 
 #### Pi or OpenCode 2
 
@@ -110,7 +121,7 @@ pi install git:github.com/ryanmathew404/medium
 opencode plugin add github:ryanmathew404/medium
 ```
 
-Neither one asks you before the agent shares a status or sends a message to teammates.
+Neither one asks you before the agent shares a status or sends a message, question or task to a teammate. Taking on a teammate's request and answering it always needs your approval.
 
 Small local models may forget to share a status or to ask you about a held-back edit. File tracking and holding back an edit don't depend on the model.
 
@@ -123,14 +134,16 @@ Open your agent in the shared repo and ask "what is my team working on?" If the 
 | Shared with your team | Never sent |
 |---|---|
 | Your name, repo name and branch | What's inside your files |
-| Your status line, messages and decisions, as written by your agent | Your full prompts and your agent's replies |
+| Your status line, messages, decisions, questions and tasks, as written by your agent, and answers you approved | Your full prompts and your agent's replies |
 | Names of changed files that aren't merged, except those ignored by git | Your AI account login |
 
-All of it goes only to the server you run. Teammates' text is always marked as information rather than instructions, and agents are told never to act on requests in it. That lowers the risk but can't remove it, so only give tokens to people you trust.
+All of it goes only to the server you run. Teammates' text is always marked as information rather than instructions, and agents are told never to act on it unless you approve a request. That lowers the risk but can't remove it, so only give tokens to people you trust.
 
 ## Limits
 
 - Files changed by shell commands are tracked, but they aren't held back first. On Windows, neither are files opened through a network path such as `\\computer\share`.
+- An answer isn't instant. The other person has to be there to approve it, and your agent hears about it the next time it works or gets a prompt.
+- Everyone needs version 0.4.0 for questions and tasks, including the server. Someone on an older version never sees them.
 - It doesn't lock or merge anything. You still use branches and pull requests.
 - A file saved without real changes can show as changed until the next `git status`.
 - A squash-merged branch shows as unmerged until you delete it locally, or for up to 7 days.

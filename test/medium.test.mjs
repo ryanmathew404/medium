@@ -646,7 +646,7 @@ for (const [name, start] of [['Pi', startPi], ['OpenCode', startOpenCode]]) {
       agent.ctx.hasUI = true;
     }
     agent.seen.choice = 'Yes';
-    assert.match(await agent.tool('medium_open_request', { id }), /approved this task from sam:\n<approved-request>\nAdd an email field/);
+    assert.match(await agent.tool('medium_open_request', { id }), /approved this task from sam:\n<approved-request>\nAdd an email field[^]*calling medium_answer_request/);
     agent.seen.choice = 'No';
     assert.match(await agent.tool('medium_answer_request', { id, text: 'Done' }), /did not send/);
     agent.seen.choice = 'Yes';

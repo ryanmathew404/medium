@@ -17,7 +17,7 @@ export default function medium(pi) {
       name: PREFIX + name, label: `Medium ${name.replaceAll('_', ' ')}`, description, parameters: inputSchema,
       async execute(_id, params, signal, _onUpdate, ctx) {
         const ask = async (question) => ctx.hasUI ? CHOICES[await ctx.ui.select(question, Object.keys(CHOICES), { signal })] ?? 'later' : undefined;
-        return { content: [{ type: 'text', text: await callTool(name, params, ctx.cwd, ask) }], details: {} };
+        return { content: [{ type: 'text', text: await callTool(name, params, ctx.cwd, ask, PREFIX) }], details: {} };
       },
     });
   }

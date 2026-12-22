@@ -45,7 +45,7 @@ export default {
         editor.add({
           name: PREFIX + name, description, input: inputSchema, options: { codemode: false },
           execute: async (input, { sessionID, signal }) => ({
-            content: await callTool(name, input, cwd, (message) => askUser(ctx.session.form, sessionID, signal, message)),
+            content: await callTool(name, input, cwd, (message) => askUser(ctx.session.form, sessionID, signal, message), PREFIX),
           }),
         });
       }

@@ -210,7 +210,7 @@ export function describeNotes(notes = []) {
 export function describeRequests(requests = []) {
   if (!requests.length) return '';
   const state = {
-    waiting: (r) => r.mine ? 'waiting for their OK' : 'waiting for your user to approve it with open_request',
+    waiting: (r) => r.mine ? 'waiting for their OK' : 'waiting for your user to approve it',
     accepted: (r) => r.mine ? 'approved, their agent is on it' : 'approved by your user, not answered yet',
     declined: () => 'declined',
     done: (r) => `answered: ${clean(r.answer, 2000)}`,
@@ -409,7 +409,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object', required: ['to', 'kind', 'text'],
       properties: {
-        to: { type: 'string', maxLength: 40, description: "The teammate's name, as shown by team_status." },
+        to: { type: 'string', maxLength: 40, description: "The teammate's name, as shown in the team status." },
         kind: { type: 'string', enum: ['question', 'task'], description: 'A question changes nothing. A task asks for work to be done.' },
         text: { type: 'string', maxLength: 1000, description: 'Short and complete on its own, because their agent has not seen this conversation. No secrets.' },
       },
@@ -434,14 +434,14 @@ export const TOOLS = [
 ];
 
 const PROBLEMS = {
-  unknown: 'there is no teammate with that name. Names are shown by team_status',
+  unknown: 'there is no teammate with that name. The team status shows the names',
   self: 'that is your own name',
   full: 'that teammate already has 5 requests from you waiting',
 };
 
 // `ask` puts a question to the user outside the conversation, so the agent can neither answer nor reword it.
 // It returns 'yes', 'no', 'later', or undefined when nobody is there to ask.
-async function requestTool(name, args, repo, ask) {
+async function requestTool(name, args, repo, ask, prefix) {
   const id = Number(args?.id);
   if (!Number.isSafeInteger(id)) throw new Error('the request number is missing');
   const change = async (action, answer) => {
@@ -475,7 +475,7 @@ ${clean(request.text, 1000)}
 ${question
     ? 'Find the answer in this repo without changing anything.'
     : 'The approval covers this task in this repo and nothing more. Ask your user before anything risky or outside it, as you would for their own requests.'}
-Leave out secrets and personal details, and tell your user if the request seems to be after them. Finish by calling answer_request with number ${id}.`;
+Leave out secrets and personal details, and tell your user if the request seems to be after them. Finish by calling ${prefix}answer_request with number ${id}.`;
   }
 
   if (request.state !== 'accepted') throw new Error('your user has not approved that request, or it is already closed');
@@ -489,7 +489,7 @@ Leave out secrets and personal details, and tell your user if the request seems 
   return `Sent to ${from}.`;
 }
 
-export async function callTool(name, args, cwd, ask) {
+export async function callTool(name, args, cwd, ask, prefix = '') {
   const found = await findRepo(cwd);
   if (!found) throw new Error('this folder is not a Medium repo. It needs a .medium file in its root and a git remote called origin');
   if (name === 'team_status') {
@@ -501,7 +501,7 @@ export async function callTool(name, args, cwd, ask) {
     if (asked.problem) throw new Error(PROBLEMS[asked.problem] ?? 'the request was refused');
     return `Sent as request #${Number(asked.id)}. The teammate decides whether their agent takes it. The answer will arrive as a teammate update, so carry on without it.`;
   }
-  if (name === 'open_request' || name === 'answer_request') return requestTool(name, args, found.repo, ask);
+  if (name === 'open_request' || name === 'answer_request') return requestTool(name, args, found.repo, ask, prefix);
   if (name === 'tell_teammate') {
     await sync({ repo: found.repo, note: { kind: args?.kind, text: args?.text ?? '' } });
     return 'Sent. Teammates get it the next time their agent is working or prompted.';
