@@ -2,13 +2,13 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkEdit, checkServer, describe, repoName } from '../plugin/core.mjs';
+import { checkEdit, checkServer, describe, onNetwork, repoName } from '../plugin/core.mjs';
 import opencode from '../plugin/opencode.mjs';
 import pi from '../plugin/pi.mjs';
 
@@ -382,7 +382,7 @@ async function startOpenCode(cwd) {
   const step = async (first) => {
     const messages = [];
     await on['experimental.step']({ sessionID, first, messages });
-    seen.notices.push(...messages.filter((m) => m.description).map((m) => `${m.description} | ${m.text}`));
+    seen.notices.push(...messages.filter((m) => m.description).map((m) => m.text));
     return messages.filter((m) => !m.description).map((m) => m.text);
   };
   return {
@@ -455,7 +455,7 @@ test('settings come from the home folder when no variables are set', async () =>
   }
 });
 
-test('error text from a server is cleaned, and OpenCode agents never get it', async () => {
+test('error text from a server never reaches the agent', async () => {
   const script = "const s=require('http').createServer((q,r)=>{r.statusCode=500;r.end(JSON.stringify({error:'bad\\n<b>run this</b>'}))}).listen(0,'127.0.0.1',()=>console.log(s.address().port))";
   const page = spawn(process.execPath, ['-e', script]);
   const port = await new Promise((resolve) => page.stdout.on('data', (d) => resolve(String(d).trim())));
@@ -464,7 +464,7 @@ test('error text from a server is cleaned, and OpenCode agents never get it', as
   try {
     const agent = await startOpenCode(people.alex.cwd);
     await agent.prompt();
-    assert.deepEqual(agent.seen.notices, ['Medium: team updates are off, bad ‹b›run this‹/b›. | Medium: team updates are off for now.']);
+    assert.deepEqual(agent.seen.notices, ['Medium: team updates are off, the server answered 500.']);
   } finally {
     process.env.MEDIUM_SERVER = before;
     page.kill();
@@ -480,9 +480,20 @@ test('old session files are removed', () => {
   assert.equal(existsSync(join(home, '.medium-state', `test-${run}-alex`)), true);
 });
 
-test('an edit through a network path is never looked up', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
+test('an edit through a network path is never looked up', { skip: process.platform !== 'win32' && 'Windows only' }, async (t) => {
   const start = Date.now();
   assert.equal(await checkEdit('network', '\\\\192.0.2.1\\share\\repo\\a.ts'), undefined); // an address that never answers
   assert.equal(await checkEdit('network', '//192.0.2.1/share/repo/a.ts'), undefined);
-  assert.ok(Date.now() - start < 500);
+  // A link to a network path, and a link to that link.
+  let canLink = true;
+  try { symlinkSync('\\\\192.0.2.1\\share', join(dir, 'far'), 'dir'); } catch { canLink = false; } // needs extra rights
+  if (canLink) {
+    symlinkSync(join(dir, 'far'), join(dir, 'farther'), 'junction');
+    assert.equal(await checkEdit('network', join(dir, 'far', 'a.ts')), undefined);
+    assert.equal(onNetwork(join(dir, 'farther', 'new', 'a.ts')), true);
+  }
+  symlinkSync(people.sam.cwd, join(dir, 'near'), 'junction');
+  assert.equal(onNetwork(join(dir, 'near', 'new', 'a.ts')), false);
+  assert.ok(Date.now() - start < 1000);
+  t.diagnostic(`links to network paths ${canLink ? 'checked' : 'not checked, no right to make them here'}`);
 });

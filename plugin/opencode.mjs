@@ -33,8 +33,7 @@ export default {
     await ctx.session.hook('experimental.step', async ({ sessionID, first, messages }) => {
       if (first || !sessions.knows(sessionID)) {
         const { context, notice } = await sessions.prompt(sessionID, cwd);
-        // The user sees the description. The agent gets fixed text, because part of the notice can come from the server.
-        if (notice) messages.push({ text: 'Medium: team updates are off for now.', description: notice });
+        if (notice) messages.push({ text: notice, description: notice }); // the description shows it to the user
         if (context) messages.push({ text: context });
       }
       for (const text of waiting.get(sessionID) ?? []) messages.push({ text });

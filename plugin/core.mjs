@@ -1,9 +1,9 @@
 // The part every coding agent shares. Runs on each teammate's computer. No dependencies.
 // medium.mjs (Claude Code), pi.mjs and opencode.mjs connect it to their agent.
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, parse, resolve } from 'node:path';
 
 const MAX_FILES = 500; // the server's limit
 const SHOWN_FILES = 10;
@@ -153,7 +153,9 @@ async function sync(body, timeout = 3000) {
     throw error.cause || error.name === 'TimeoutError' ? new Error('the server cannot be reached') : error;
   }
   const result = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(result?.error ? clean(result.error, 200) : `the server answered ${response.status}`);
+  // Agents read these messages, so none of the server's own words are used.
+  if (response.status === 401) throw new Error('the server does not know this token');
+  if (!response.ok) throw new Error(`the server answered ${response.status}`);
   if (!Array.isArray(result?.work)) throw new Error('the server address does not lead to a Medium server');
   return result;
 }
@@ -226,12 +228,27 @@ function forgetOldSessions() {
 
 const read = (file) => { try { return readFileSync(file, 'utf8'); } catch { return ''; } };
 
+// Whether a Windows path leads to another computer, directly or through a link. Reads links without following them.
+export function onNetwork(file, links = 0) {
+  const full = resolve(file);
+  if (/^[\\/]{2}/.test(full) || links > 20) return true;
+  let path = parse(full).root;
+  const names = full.slice(path.length).split('\\');
+  for (const [i, name] of names.entries()) {
+    path = join(path, name);
+    let target;
+    try { target = readlinkSync(path); } catch { continue; } // not a link, or not there
+    return onNetwork(resolve(dirname(path), target, ...names.slice(i + 1)), links + 1);
+  }
+  return false;
+}
+
 // Call before an edit. The first time a session touches a file that a teammate has changed and not
 // merged, this returns why the edit is held back once, so the agent can tell its user. Repeating the
 // edit goes through.
 export async function checkEdit(session, file) {
   // Looking at \\computer\share makes Windows log in to that computer, and the user has not approved this edit yet.
-  if (process.platform === 'win32' && /^[\\/]{2}/.test(file)) return;
+  if (process.platform === 'win32' && onNetwork(file)) return;
   // Git can only be asked from a folder that exists, and the file may be going into a new one.
   let folder = dirname(file);
   let rest = basename(file);
