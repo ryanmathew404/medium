@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.svg" width="220" alt="Medium logo: a seated woman with a bow in her hair, holding a beam of light made of typed characters"></p>
+<p align="center"><img src="assets/logo.svg" width="280" alt="Medium logo: an ink drawing of a sleepy figure under a big pointed hat, holding up a giant mouse pointer"></p>
 
 # Medium
 
