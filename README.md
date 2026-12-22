@@ -130,7 +130,7 @@ All of it goes only to the server you run. Teammates' text is always marked as i
 
 ## Limits
 
-- Files changed by shell commands are tracked, but they aren't held back first.
+- Files changed by shell commands are tracked, but they aren't held back first. On Windows, neither are files opened through a network path such as `\\computer\share`.
 - It doesn't lock or merge anything. You still use branches and pull requests.
 - A file saved without real changes can show as changed until the next `git status`.
 - A squash-merged branch shows as unmerged until you delete it locally, or for up to 7 days.

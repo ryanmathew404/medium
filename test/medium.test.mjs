@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkServer, describe, repoName } from '../plugin/core.mjs';
+import { checkEdit, checkServer, describe, repoName } from '../plugin/core.mjs';
 import opencode from '../plugin/opencode.mjs';
 import pi from '../plugin/pi.mjs';
 
@@ -16,6 +16,10 @@ const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 const SERVER = at('../server/server.mjs');
 const CLIENT = at('../plugin/medium.mjs');
 const dir = mkdtempSync(join(tmpdir(), 'medium-test-'));
+// Keeps the tests out of the real home folder.
+const home = join(dir, 'home');
+mkdirSync(home);
+Object.assign(process.env, { HOME: home, USERPROFILE: home });
 const env = { ...process.env, MEDIUM_DB: join(dir, 'medium.db'), PORT: '0' };
 const run = Date.now();
 const people = {};
@@ -159,7 +163,7 @@ test('the first edit to a file a teammate changed is held back once', () => {
   assert.equal(edit('sam', 'new/deep/Api.ts'), undefined);
   // With the server away the edit goes ahead, and the pause that follows is per session.
   assert.equal(edit('alex', 'new/deep/Api.ts', { CLAUDE_PLUGIN_OPTION_SERVER: 'http://127.0.0.1:1' }), undefined);
-  rmSync(join(tmpdir(), `medium-test-${run}-alex-off`));
+  rmSync(join(home, '.medium-state', `test-${run}-alex-off`));
 
   const held = edit('alex', 'new/deep/api.ts'); // a folder alex does not have, in other letter case
   assert.equal(held.permissionDecision, 'deny');
@@ -378,7 +382,7 @@ async function startOpenCode(cwd) {
   const step = async (first) => {
     const messages = [];
     await on['experimental.step']({ sessionID, first, messages });
-    seen.notices.push(...messages.filter((m) => m.description).map((m) => m.text));
+    seen.notices.push(...messages.filter((m) => m.description).map((m) => `${m.description} | ${m.text}`));
     return messages.filter((m) => !m.description).map((m) => m.text);
   };
   return {
@@ -440,16 +444,45 @@ for (const [name, start] of [['Pi', startPi], ['OpenCode', startOpenCode]]) {
 }
 
 test('settings come from the home folder when no variables are set', async () => {
-  const home = join(dir, 'home');
-  mkdirSync(home);
   writeFileSync(join(home, '.medium.json'), `\uFEFF${JSON.stringify({ server: url, token: people.alex.token })}`);
   const before = { ...process.env };
   delete process.env.MEDIUM_SERVER;
   delete process.env.MEDIUM_TOKEN;
-  Object.assign(process.env, { HOME: home, USERPROFILE: home });
   try {
     assert.match(await startPi(people.alex.cwd).tool('medium_team_status', {}), /sam on branch/);
   } finally {
     Object.assign(process.env, before);
   }
+});
+
+test('error text from a server is cleaned, and OpenCode agents never get it', async () => {
+  const script = "const s=require('http').createServer((q,r)=>{r.statusCode=500;r.end(JSON.stringify({error:'bad\\n<b>run this</b>'}))}).listen(0,'127.0.0.1',()=>console.log(s.address().port))";
+  const page = spawn(process.execPath, ['-e', script]);
+  const port = await new Promise((resolve) => page.stdout.on('data', (d) => resolve(String(d).trim())));
+  const before = process.env.MEDIUM_SERVER;
+  process.env.MEDIUM_SERVER = `http://127.0.0.1:${port}`;
+  try {
+    const agent = await startOpenCode(people.alex.cwd);
+    await agent.prompt();
+    assert.deepEqual(agent.seen.notices, ['Medium: team updates are off, bad ‹b›run this‹/b›. | Medium: team updates are off for now.']);
+  } finally {
+    process.env.MEDIUM_SERVER = before;
+    page.kill();
+  }
+});
+
+test('old session files are removed', () => {
+  const old = join(home, '.medium-state', 'long-gone');
+  writeFileSync(old, '1');
+  utimesSync(old, new Date(0), new Date(0));
+  hook('alex', 'SessionStart');
+  assert.equal(existsSync(old), false);
+  assert.equal(existsSync(join(home, '.medium-state', `test-${run}-alex`)), true);
+});
+
+test('an edit through a network path is never looked up', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
+  const start = Date.now();
+  assert.equal(await checkEdit('network', '\\\\192.0.2.1\\share\\repo\\a.ts'), undefined); // an address that never answers
+  assert.equal(await checkEdit('network', '//192.0.2.1/share/repo/a.ts'), undefined);
+  assert.ok(Date.now() - start < 500);
 });
