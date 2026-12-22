@@ -497,3 +497,21 @@ test('an edit through a network path is never looked up', { skip: process.platfo
   assert.ok(Date.now() - start < 1000);
   t.diagnostic(`links to network paths ${canLink ? 'checked' : 'not checked, no right to make them here'}`);
 });
+
+test('a wrong address or token is never repeated in an error', () => {
+  const said = (extra) => hook('alex', 'SessionStart', extra).systemMessage;
+  assert.match(said({ CLAUDE_PLUGIN_OPTION_TOKEN: 'secret\nsecret' }), /off, the token is not valid\.$/);
+  assert.match(said({ CLAUDE_PLUGIN_OPTION_TOKEN: 'unknown-secret' }), /off, the server does not know this token\.$/);
+  assert.match(said({ CLAUDE_PLUGIN_OPTION_SERVER: 'https://me:secret@example.com' }), /must not contain a name or password\.$/);
+  assert.match(said({ CLAUDE_PLUGIN_OPTION_SERVER: 'secret' }), /off, the server address is not valid\.$/);
+});
+
+test('a .medium marker that is a link does not count', () => {
+  const cwd = join(dir, 'linked');
+  git(dir, 'clone', '-q', join(dir, 'origin.git'), cwd);
+  people.linked = { cwd, token: people.sam.token };
+  assert.notEqual(hook('linked', 'SessionStart'), null);
+  rmSync(join(cwd, '.medium'));
+  symlinkSync(dir, join(cwd, '.medium'), 'junction');
+  assert.equal(hook('linked', 'SessionStart'), null);
+});

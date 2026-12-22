@@ -43,10 +43,13 @@ export function repoName(remote) {
   return `${host}/${path}`.toLowerCase();
 }
 
+// Never follows a link, because one could lead to another computer.
+const isFile = (path) => { try { return lstatSync(path).isFile(); } catch { return false; } };
+
 // Returns null unless this repo opted in with a .medium file, so other projects are never reported.
 async function findRepo(cwd) {
   const root = (await git(cwd, ['rev-parse', '--show-toplevel']))?.trim();
-  if (!root || !existsSync(join(root, '.medium'))) return null;
+  if (!root || !isFile(join(root, '.medium'))) return null;
   const repo = repoName(await git(root, ['remote', 'get-url', 'origin']) ?? '');
   if (!repo) return null;
   return { root, repo, branch: (await git(root, ['branch', '--show-current']))?.trim() || '(no branch)' };
@@ -118,7 +121,9 @@ async function unmergedFiles(root) {
 
 // The token must not cross a network unencrypted. Tailscale encrypts traffic itself.
 export function checkServer(address) {
-  const url = new URL(address);
+  let url;
+  try { url = new URL(address); } catch { throw new Error('the server address is not valid'); }
+  if (url.username || url.password) throw new Error('the server address must not contain a name or password');
   const host = url.hostname;
   const safe = url.protocol === 'https:' || (url.protocol === 'http:' && (
     ['localhost', '127.0.0.1', '[::1]'].includes(host) || host.endsWith('.ts.net')
@@ -143,17 +148,19 @@ function settings() {
 async function sync(body, timeout = 3000) {
   const { server, token } = settings();
   if (!server || !token) throw new Error('the server address or token is not set');
+  // Agents read these messages, so they are all fixed text: the original errors can quote the address or the token.
+  const address = checkServer(server);
+  if (!/^[\w-]+$/.test(token)) throw new Error('the token is not valid');
   let response;
   try {
-    response = await fetch(checkServer(server), {
+    response = await fetch(address, {
       method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(timeout), redirect: 'error',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     });
-  } catch (error) {
-    throw error.cause || error.name === 'TimeoutError' ? new Error('the server cannot be reached') : error;
+  } catch {
+    throw new Error('the server cannot be reached');
   }
   const result = await response.json().catch(() => null);
-  // Agents read these messages, so none of the server's own words are used.
   if (response.status === 401) throw new Error('the server does not know this token');
   if (!response.ok) throw new Error(`the server answered ${response.status}`);
   if (!Array.isArray(result?.work)) throw new Error('the server address does not lead to a Medium server');
