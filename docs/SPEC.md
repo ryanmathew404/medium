@@ -8,11 +8,11 @@ Two developers work on the same repo, each using Claude Code on their own comput
 
 ### Example
 
-1. Sam tells their agent: "add login". It posts: *Sam: adding login, branch `login`.*
-2. Alex asks their agent to build the profile page. Before it starts, it sees Sam's status and knows not to build its own login.
-3. Sam's agent decides the login call returns `{ token, user }` and posts that as a decision.
-4. Alex's agent sees the decision on its next step and uses the same shape.
-5. Alex's agent is about to edit `src/api.ts`, which Sam's agent changed ten minutes ago. It gets a warning and tells Alex before going further.
+1. Ryan tells their agent: "add login". It posts: *Ryan: adding login, branch `login`.*
+2. Aidan asks their agent to build the profile page. Before it starts, it sees Ryan's status and knows not to build its own login.
+3. Ryan's agent decides the login call returns `{ token, user }` and posts that as a decision.
+4. Aidan's agent sees the decision on its next step and uses the same shape.
+5. Aidan's agent is about to edit `src/api.ts`, which Ryan's agent changed ten minutes ago. It gets a warning and tells Aidan before going further.
 
 ## What gets shared
 
@@ -30,7 +30,7 @@ Code files, full prompts and logins are never shared.
 ## How it works
 
 ```
-Sam's agent  ◄── hooks + tools ──►  small shared server  ◄── hooks + tools ──►  Alex's agent
+Ryan's agent  ◄── hooks + tools ──►  small shared server  ◄── hooks + tools ──►  Aidan's agent
 ```
 
 **The server** stores the four items above and gives each person their own token. It is one small process with a SQLite file.
@@ -77,7 +77,7 @@ This can't stop an agent that is already misbehaving on its own computer: it cou
 
 ## Build order
 
-1. **Awareness:** the server, status, file tracking, and the session-start and prompt hooks. *Done when* Alex's agent, asked "what is Sam working on?", answers correctly without Sam typing anything extra.
+1. **Awareness:** the server, status, file tracking, and the session-start and prompt hooks. *Done when* Aidan's agent, asked "what is Ryan working on?", answers correctly without Ryan typing anything extra.
 2. **Warnings and messages:** the before-edit warning, `tell_teammate`, and decisions. *Done when* the example above works from start to finish on two computers.
 3. **Requests:** questions and tasks for a teammate's agent, each approved by its user. *Done when* a question gets an approved answer back without either person copying text.
 
