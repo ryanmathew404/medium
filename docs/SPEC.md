@@ -44,7 +44,9 @@ Sam's agent  ◄── hooks + tools ──►  small shared server  ◄── h
 
 **Three agent tools (MCP):** `team_status`, `set_status`, and `tell_teammate`, which sends a message or a decision.
 
-**Packaging:** both people use Claude Code, so the hooks and tools ship together as one Claude Code plugin. Each person installs it, then enters the server address and their own token. Other agents are out of scope.
+**Packaging:** both people use Claude Code, so the hooks and tools ship together as one Claude Code plugin. Each person installs it, then enters the server address and their own token.
+
+**Other agents (added in 0.3.0):** Pi and OpenCode 2 load a small adapter that calls the same shared code. Local models need nothing of their own, because they run inside one of those programs.
 
 ## Rules
 

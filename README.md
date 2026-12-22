@@ -4,15 +4,19 @@
 
 [![Tests](https://github.com/ryanmathew404/medium/actions/workflows/test.yml/badge.svg)](https://github.com/ryanmathew404/medium/actions/workflows/test.yml)
 
-Two people, two Claude Codes, one repo. Medium lets each Claude know what the other one is doing, so they don't build the same thing twice or edit the same file without anyone noticing.
+Two people, two coding agents, one repo. Medium lets each agent know what the other one is doing, so they don't build the same thing twice or edit the same file without anyone noticing.
 
 The name comes from the other kind of medium: someone who passes messages between people who can't see each other.
 
-Everyone keeps their own computer, branch and Claude account. A small server that you run passes the updates along.
+It works with [Claude Code](https://code.claude.com/docs/en/setup), [Pi](https://pi.dev/) and [OpenCode 2](https://opencode.ai/), including local models you run through Pi or OpenCode. Teammates don't have to use the same one.
 
-> **Early version.** It has been tested with real Claude Code sessions on one computer. It hasn't had much use by separate teams yet, so please [report problems](https://github.com/ryanmathew404/medium/issues).
+Everyone keeps their own computer, branch and AI account. A small server that you run passes the updates along.
+
+> **Early version.** It has been tested with real Claude Code sessions on one computer. Pi and OpenCode support is newer: it has been tested in both programs with a scripted model, but not yet with real or local models. It hasn't had much use by separate teams yet, so please [report problems](https://github.com/ryanmathew404/medium/issues).
 
 ## What it looks like
+
+This example uses Claude, but any of the three works the same way.
 
 1. Sam asks their Claude to add login. It shares *"Adding login"* with the team.
 2. Sam's Claude decides that login returns `{ token, user }` and shares that as a decision.
@@ -26,17 +30,17 @@ Medium: this edit was held back once because a teammate has changes to src/api.j
 
 ## What it does
 
-- **Status:** Claude shares one line about its current task. Ask "what is Sam working on?" at any time.
+- **Status:** your agent shares one line about its current task. Ask "what is Sam working on?" at any time.
 - **File tracking:** teammates see the names of files you've changed but not merged.
 - **Same-file warning:** the first edit to a file your teammate has changed is held back once. If you say go ahead, it goes through.
-- **Messages:** say "tell Alex the login API is ready". Alex's Claude passes it on, and is told not to act on it.
-- **Decisions:** things both sides must match, such as an API shape, are shown at the start of every session. Claude uses them as facts about the code and tells you when it relies on one.
+- **Messages:** say "tell Alex the login API is ready". Alex's agent passes it on, and is told not to act on it.
+- **Decisions:** things both sides must match, such as an API shape, are shown at the start of every session. Your agent uses them as facts about the code and tells you when it relies on one.
 
-Updates reach Claude when a session starts, when you send a prompt, and while it works, after it edits a file or runs a command. An idle Claude catches up on your next prompt.
+Updates reach your agent when a session starts, when you send a prompt, and while it works, after it edits a file or runs a command. An idle agent catches up on your next prompt.
 
 ## Setup
 
-Everyone needs [Claude Code](https://code.claude.com/docs/en/setup), [Node.js 24](https://nodejs.org/) or newer, and git.
+Everyone needs git and one of the three coding agents. Claude Code users and whoever runs the server also need [Node.js 24](https://nodejs.org/) or newer.
 
 ### 1. Start the server (one person)
 
@@ -75,7 +79,7 @@ Add an empty file called `.medium` to the root of the repo you're building toget
 
 ### 3. Install the plugin (everyone)
 
-In Claude Code:
+#### Claude Code
 
 ```
 /plugin marketplace add ryanmathew404/medium
@@ -86,19 +90,43 @@ Enter the server address and your own token when asked, then restart Claude Code
 
 The first time Claude shares a status or sends a message, you can choose to always allow it. Leave messages on ask if you want to check each one first.
 
+#### Pi or OpenCode 2
+
+First save the server address and your own token in a file called `.medium.json` in your home folder (`C:\Users\you` on Windows, `~` elsewhere). Both programs read it. Don't put it in the repo, because the token is private.
+
+```json
+{ "server": "http://localhost:4747", "token": "your-token" }
+```
+
+You can set `MEDIUM_SERVER` and `MEDIUM_TOKEN` as environment variables instead.
+
+Then install it and restart the program:
+
+```
+pi install git:github.com/ryanmathew404/medium
+```
+
+```
+opencode plugin add github:ryanmathew404/medium
+```
+
+Neither one asks you before the agent shares a status or sends a message to teammates.
+
+Small local models may forget to share a status or to ask you about a held-back edit. File tracking and holding back an edit don't depend on the model.
+
 ### 4. Check that it works
 
-Open Claude Code in the shared repo and ask "what is my team working on?" If the server can't be reached, you'll see a "team updates are off" notice and Claude carries on as normal.
+Open your agent in the shared repo and ask "what is my team working on?" If the server can't be reached, you'll see a "team updates are off" notice and it carries on as normal.
 
 ## What gets shared
 
 | Shared with your team | Never sent |
 |---|---|
 | Your name, repo name and branch | What's inside your files |
-| Your status line, messages and decisions, as written by your Claude | Your full prompts and Claude's replies |
-| Names of changed files that aren't merged, except those ignored by git | Your Claude login |
+| Your status line, messages and decisions, as written by your agent | Your full prompts and your agent's replies |
+| Names of changed files that aren't merged, except those ignored by git | Your AI account login |
 
-All of it goes only to the server you run. Teammates' text is always marked as information rather than instructions, and Claude is told never to act on requests in it. That lowers the risk but can't remove it, so only give tokens to people you trust.
+All of it goes only to the server you run. Teammates' text is always marked as information rather than instructions, and agents are told never to act on requests in it. That lowers the risk but can't remove it, so only give tokens to people you trust.
 
 ## Limits
 
@@ -107,7 +135,7 @@ All of it goes only to the server you run. Teammates' text is always marked as i
 - A file saved without real changes can show as changed until the next `git status`.
 - A squash-merged branch shows as unmerged until you delete it locally, or for up to 7 days.
 - If you use two computers, add each one under its own name, such as `sam-laptop`.
-- It works with Claude Code only.
+- OpenCode 1 isn't supported. Neither are other agents, such as Codex, yet.
 
 ## Managing the server
 
@@ -127,10 +155,11 @@ node --test
 ```
 
 - [`server/server.mjs`](server/server.mjs): the shared server, using Node's built-in SQLite
-- [`plugin/`](plugin): the Claude Code plugin, with its hooks and tools in [`medium.mjs`](plugin/medium.mjs)
+- [`plugin/core.mjs`](plugin/core.mjs): the part every agent shares
+- [`plugin/medium.mjs`](plugin/medium.mjs), [`pi.mjs`](plugin/pi.mjs) and [`opencode.mjs`](plugin/opencode.mjs): connect it to Claude Code, Pi and OpenCode
 - [`docs/SPEC.md`](docs/SPEC.md): the design and the reasons behind it
 
-To try local changes, run `claude --plugin-dir ./plugin`.
+To try local changes, run `claude --plugin-dir ./plugin` or `pi -e ./plugin/pi.mjs`, or add this folder's full path to `plugins` in your OpenCode config.
 
 ## License
 

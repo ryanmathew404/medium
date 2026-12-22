@@ -1,0 +1,14 @@
+{
+  "name": "medium-agents",
+  "version": "0.3.0",
+  "description": "Lets your coding agent know what your teammates' agents are working on.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "author": "Ryan Mathew (https://github.com/ryanmathew404)",
+  "repository": "github:ryanmathew404/medium",
+  "exports": { "./server": "./plugin/opencode.mjs" },
+  "files": ["plugin"],
+  "keywords": ["pi-package"],
+  "pi": { "extensions": ["./plugin/pi.mjs"] }
+}

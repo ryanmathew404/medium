@@ -1,7 +1,7 @@
 {
   "name": "medium",
-  "version": "0.2.0",
-  "description": "Lets your Claude know what your teammates' Claudes are working on.",
+  "version": "0.3.0",
+  "description": "Lets your Claude know what your teammates' agents are working on.",
   "author": {
     "name": "Ryan Mathew",
     "url": "https://github.com/ryanmathew404"

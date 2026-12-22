@@ -8,7 +8,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkServer, describe, repoName } from '../plugin/medium.mjs';
+import { checkServer, describe, repoName } from '../plugin/core.mjs';
+import opencode from '../plugin/opencode.mjs';
+import pi from '../plugin/pi.mjs';
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 const SERVER = at('../server/server.mjs');
@@ -339,4 +341,115 @@ test('an SSH address with a numeric owner keeps the owner', () => {
 test('the token is only sent over an encrypted or local connection', () => {
   for (const ok of ['https://x.com', 'http://localhost:4747', 'http://100.101.1.2:4747', 'http://pc.tail1.ts.net']) checkServer(ok);
   for (const bad of ['http://x.com', 'http://192.168.1.5:4747', 'http://100.1.2.3', 'http://localhost.evil.com']) assert.throws(() => checkServer(bad), bad);
+});
+
+// Small copies of what Pi and OpenCode do with an extension. Each returns the same four actions.
+let agents = 0;
+function startPi(cwd) {
+  const id = `test-${run}-pi-${agents += 1}`;
+  const on = {};
+  const tools = {};
+  const seen = { notices: [], news: [] };
+  const ctx = { cwd, sessionManager: { getSessionId: () => id }, ui: { notify: (text) => seen.notices.push(text) } };
+  pi({
+    on: (event, handler) => { on[event] = handler; },
+    registerTool: (t) => { tools[t.name] = t; },
+    sendMessage: (m) => seen.news.push(m.content),
+  });
+  return {
+    seen,
+    prompt: async () => (await on.before_agent_start({}, ctx))?.message.content ?? '',
+    edit: async (path) => (await on.tool_call({ toolName: 'edit', input: { path } }, ctx))?.reason,
+    changed: () => on.tool_result({ toolName: 'bash' }, ctx),
+    compact: () => on.session_compact({}, ctx),
+    tool: async (name, args) => (await tools[name].execute('1', args, undefined, undefined, ctx)).content[0].text,
+  };
+}
+async function startOpenCode(cwd) {
+  const sessionID = `test-${run}-oc-${agents += 1}`;
+  const on = {};
+  const tools = {};
+  const seen = { notices: [], news: [] };
+  const hook = async (event, handler) => { on[event] = handler; };
+  await opencode.setup({
+    location: { directory: cwd }, session: { hook },
+    tool: { hook, transform: async (edit) => edit({ add: (t) => { tools[t.name] = t; } }) },
+  });
+  const step = async (first) => {
+    const messages = [];
+    await on['experimental.step']({ sessionID, first, messages });
+    seen.notices.push(...messages.filter((m) => m.description).map((m) => m.text));
+    return messages.filter((m) => !m.description).map((m) => m.text);
+  };
+  return {
+    seen,
+    prompt: async () => (await step(true)).join(),
+    edit: (path) => on['execute.before']({
+      tool: 'patch', sessionID, input: { patchText: `*** Begin Patch\n*** Add File: unrelated.ts\n+x\n*** Update File: ${path}\n*** End Patch` },
+    }).then(() => undefined, (error) => error.message),
+    changed: () => on['execute.after']({ tool: 'shell', sessionID }),
+    nextStep: async () => { seen.news.push(...await step(false)); },
+    compact: () => on.compaction({ sessionID }),
+    tool: async (name, args) => (await tools[name].execute(args)).content,
+  };
+}
+
+for (const [name, start] of [['Pi', startPi], ['OpenCode', startOpenCode]]) {
+  test(`${name} gets the same updates, tools and same-file warning`, async () => {
+    const { cwd } = people.alex;
+    delete process.env.CLAUDE_PLUGIN_OPTION_SERVER;
+    delete process.env.CLAUDE_PLUGIN_OPTION_TOKEN;
+    Object.assign(process.env, { MEDIUM_SERVER: url, MEDIUM_TOKEN: people.alex.token });
+    const shared = `${name}.ts`;
+    writeFileSync(join(people.sam.cwd, shared), 'x');
+    hook('sam', 'PostToolUse');
+
+    const agent = await start(cwd);
+    const first = await agent.prompt();
+    assert.match(first, /call the medium medium_set_status tool/);
+    assert.ok(first.includes(shared));
+    assert.equal(await agent.prompt(), '');
+    assert.equal(await agent.tool('medium_set_status', { status: `Working in ${name}` }), 'Status shared with your teammates.');
+    assert.ok(tool('sam', 'team_status').text.includes(`Working in ${name}`));
+
+    assert.equal(await agent.edit('nobody-has-this.ts'), undefined);
+    assert.match(await agent.edit(shared), /held back once because a teammate/);
+    assert.equal(await agent.edit(shared), undefined);
+
+    tool('sam', 'tell_teammate', { kind: 'message', text: `Hello ${name}` });
+    for (let i = 0; i < 3; i += 1) agent.changed(); // several quick edits, one update
+    for (let i = 0; i < 100 && !agent.seen.news.length; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await agent.nextStep?.();
+    }
+    assert.equal(agent.seen.news.length, 1);
+    assert.ok(agent.seen.news[0].includes(`Hello ${name}`));
+
+    agent.compact();
+    process.env.MEDIUM_SERVER = 'http://127.0.0.1:1';
+    assert.equal(await agent.prompt(), '');
+    assert.equal(await agent.prompt(), '');
+    assert.equal(agent.seen.notices.length, 1); // said once per outage
+    process.env.MEDIUM_SERVER = url;
+    assert.match(await agent.prompt(), /shared through Medium/); // the introduction still arrives after the outage
+
+    const outsider = await start(people.outsider.cwd);
+    assert.equal(await outsider.prompt(), '');
+    await assert.rejects(outsider.tool('medium_set_status', { status: 'x' }), /not a Medium repo/);
+  });
+}
+
+test('settings come from the home folder when no variables are set', async () => {
+  const home = join(dir, 'home');
+  mkdirSync(home);
+  writeFileSync(join(home, '.medium.json'), `\uFEFF${JSON.stringify({ server: url, token: people.alex.token })}`);
+  const before = { ...process.env };
+  delete process.env.MEDIUM_SERVER;
+  delete process.env.MEDIUM_TOKEN;
+  Object.assign(process.env, { HOME: home, USERPROFILE: home });
+  try {
+    assert.match(await startPi(people.alex.cwd).tool('medium_team_status', {}), /sam on branch/);
+  } finally {
+    Object.assign(process.env, before);
+  }
 });
