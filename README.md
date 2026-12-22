@@ -78,7 +78,7 @@ In Claude Code:
 /plugin install herd@herd
 ```
 
-Enter the server address and your own token when asked, then restart Claude Code.
+Enter the server address and your own token when asked, then restart Claude Code. If it doesn't ask, or you need to change them later, run `/plugin configure herd@herd`.
 
 The first time Claude shares a status or sends a message, you can choose to always allow it. Leave messages on ask if you want to check each one first.
 
