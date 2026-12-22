@@ -265,6 +265,31 @@ test('checking a repo does not start programs named in its settings', () => {
   git(cwd, 'config', '--unset', 'core.fsmonitor');
 });
 
+test('edited, deleted and staged files are listed, untouched and left-out files are not', () => {
+  const cwd = join(dir, 'kinds');
+  git(dir, 'clone', '-q', join(dir, 'origin.git'), cwd);
+  people.kinds = { cwd, token: people.sam.token };
+  const names = ['same.txt', 'edited.txt', 'deleted.txt', 'staged.txt', 'left-out.txt', 'späce name.txt'];
+  for (const name of names) writeFileSync(join(cwd, name), 'one');
+  git(cwd, 'add', '.');
+  git(cwd, 'commit', '-qm', 'kinds');
+  git(cwd, 'push', '-q', 'origin', 'HEAD:main');
+  writeFileSync(join(cwd, 'edited.txt'), 'three');
+  writeFileSync(join(cwd, 'späce name.txt'), 'three');
+  rmSync(join(cwd, 'deleted.txt'));
+  writeFileSync(join(cwd, 'staged.txt'), 'three');
+  git(cwd, 'add', 'staged.txt');
+  git(cwd, 'update-index', '--skip-worktree', 'left-out.txt');
+  rmSync(join(cwd, 'left-out.txt'));
+  git(cwd, 'checkout', '-q', '-b', 'kinds');
+  hook('kinds', 'PostToolUse');
+
+  const db = new DatabaseSync(env.HERD_DB);
+  const listed = db.prepare("SELECT path FROM files JOIN work ON work.id = work_id WHERE branch = 'kinds' ORDER BY path").all().map((f) => f.path);
+  db.close();
+  assert.deepEqual(listed, ['deleted.txt', 'edited.txt', 'späce name.txt', 'staged.txt']);
+});
+
 test('a content filter in the repo settings is not started either', () => {
   const { cwd } = people.alex;
   const mark = join(dir, 'filtered').replaceAll('\\', '/');

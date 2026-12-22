@@ -100,6 +100,7 @@ All of it goes only to the server you run. Teammates' text is always marked as i
 
 - Files changed by shell commands are tracked, but they aren't held back first.
 - It doesn't lock or merge anything. You still use branches and pull requests.
+- A file saved without real changes can show as changed until the next `git status`.
 - A squash-merged branch shows as unmerged until you delete it locally, or for up to 7 days.
 - If you use two computers, add each one under its own name, such as `sam-laptop`.
 - It works with Claude Code only.

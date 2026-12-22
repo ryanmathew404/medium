@@ -2,7 +2,7 @@
 //   node herd.mjs hook   called by Claude Code hooks: reports your files, returns teammates' news
 //   node herd.mjs mcp    the team_status, set_status and tell_teammate tools
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -13,7 +13,7 @@ const SHOWN_FILES = 10;
 // These hooks run git without being asked, so a repo's own settings must not make git start other programs.
 const SAFE_GIT = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'safe.bareRepository=explicit'];
 
-function git(folder, args, env) {
+function git(folder, args) {
   // Windows looks for git.exe in the working folder first, so start from Node's folder and not from the repo.
   const run = spawnSync('git', ['-C', folder, ...SAFE_GIT, ...args], {
     cwd: dirname(process.execPath), encoding: 'utf8', windowsHide: true, timeout: 5000, maxBuffer: 64 * 1024 * 1024,
@@ -21,25 +21,9 @@ function git(folder, args, env) {
       ...process.env,
       GIT_OPTIONAL_LOCKS: '0', // never get in the way of the agent's own git commands
       GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', // no network
-      ...env,
     },
   });
   return run.status === 0 ? run.stdout : null;
-}
-
-// Comparing file contents can start "filter" programs. Turn off the ones this repo defines, and keep the
-// user's own, such as Git LFS. Settings go through the environment because names may contain an = sign.
-function withoutRepoFilters(root) {
-  const listed = git(root, ['config', '--show-scope', '--name-only', '-z', '--get-regexp', '^filter\\..*\\.(clean|smudge|process|required)$']);
-  const fields = (listed ?? '').split('\0');
-  const env = {};
-  let count = 0;
-  for (let i = 0; i + 1 < fields.length; i += 2) {
-    if (fields[i] !== 'local' && fields[i] !== 'worktree') continue;
-    env[`GIT_CONFIG_KEY_${count}`] = fields[i + 1];
-    env[`GIT_CONFIG_VALUE_${count++}`] = /\.required$/i.test(fields[i + 1]) ? 'false' : '';
-  }
-  return { ...env, GIT_CONFIG_COUNT: String(count) };
 }
 
 // The same repo must give the same name on every computer, whether cloned by HTTPS or SSH.
@@ -86,15 +70,39 @@ function openBranches(root) {
   return [...open];
 }
 
+// Tracked files whose size or time no longer matches what git recorded.
+// `git status` would also compare contents, and that can start "filter" programs named in the repo's
+// settings. This never reads contents, so there is nothing to start. The cost is that a file saved
+// without changes is listed until the next `git status`.
+// ponytail: checks every tracked file one by one. Fine for tens of thousands, too slow for a huge monorepo.
+function editedFiles(root) {
+  const listed = git(root, ['ls-files', '-v', '--debug', '-z']);
+  if (listed === null) return null;
+  const edited = [];
+  // Each entry is "H path", a NUL, then lines with the recorded details.
+  for (const [, tag, path, sec, nsec, size] of listed.matchAll(/([A-Za-z]) ([^\0]+)\0\s+ctime:[^\n]*\n\s+mtime: (\d+):(\d+)\n[^\n]*\n[^\n]*\n\s+size: (\d+)[^\n]*\n/g)) {
+    if (tag === 'S' || tag !== tag.toUpperCase()) continue; // left out of this checkout, or marked as unchanged
+    let now;
+    try { now = lstatSync(join(root, path)); } catch { edited.push(path); continue; } // deleted
+    if (now.isDirectory()) continue; // a submodule
+    const recorded = Number(sec) * 1000 + Number(nsec) / 1e6;
+    const sameTime = Number(nsec) ? Math.abs(now.mtimeMs - recorded) < 1 : Math.floor(now.mtimeMs / 1000) === Number(sec);
+    if (!sameTime || now.size % 2 ** 32 !== Number(size)) edited.push(path);
+  }
+  return edited;
+}
+
 // Every file that differs from the main branch: uncommitted, or committed but not merged.
 // Asking git also catches files changed by scripts, which an edit hook alone would miss.
 function unmergedFiles(root) {
-  const status = git(root, ['status', '--porcelain=v1', '-z', '-uall', '--no-renames', '--ignore-submodules=dirty'], withoutRepoFilters(root));
-  if (status === null) return undefined; // unknown, so leave the server's list alone
-  const paths = new Set(status.split('\0').filter(Boolean).map((line) => line.slice(3)));
+  const edited = editedFiles(root);
+  const untracked = git(root, ['ls-files', '--others', '--exclude-standard', '-z']);
+  if (edited === null || untracked === null) return undefined; // unknown, so leave the server's list alone
+  const staged = git(root, ['diff-index', '--cached', '--name-only', '-z', '--no-renames', 'HEAD']) ?? ''; // no commits yet
+  const paths = new Set([...edited, ...untracked.split('\0'), ...staged.split('\0')].filter(Boolean));
   const base = mainBranch(root);
   if (base) {
-    const committed = git(root, ['diff', '--name-only', '-z', '--no-renames', `${base}...HEAD`]) ?? '';
+    const committed = git(root, ['diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', `${base}...HEAD`]) ?? '';
     for (const path of committed.split('\0').filter(Boolean)) paths.add(path);
   }
   const now = Date.now();
@@ -328,7 +336,7 @@ function mcp() {
     const { id, method, params } = request;
     if (id === undefined || !method) return; // notifications need no answer
     if (method === 'initialize') {
-      send({ id, result: { protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'herd', version: '0.1.2' } } });
+      send({ id, result: { protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'herd', version: '0.1.3' } } });
     } else if (method === 'ping') {
       send({ id, result: {} });
     } else if (method === 'tools/list') {

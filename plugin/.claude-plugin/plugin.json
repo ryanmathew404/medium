@@ -1,6 +1,6 @@
 {
   "name": "herd",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Lets your Claude know what your teammates' Claudes are working on.",
   "author": {
     "name": "Ryan Mathew",
