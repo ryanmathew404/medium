@@ -8,13 +8,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkServer, describe, repoName } from '../plugin/herd.mjs';
+import { checkServer, describe, repoName } from '../plugin/medium.mjs';
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 const SERVER = at('../server/server.mjs');
-const CLIENT = at('../plugin/herd.mjs');
-const dir = mkdtempSync(join(tmpdir(), 'herd-test-'));
-const env = { ...process.env, HERD_DB: join(dir, 'herd.db'), PORT: '0' };
+const CLIENT = at('../plugin/medium.mjs');
+const dir = mkdtempSync(join(tmpdir(), 'medium-test-'));
+const env = { ...process.env, MEDIUM_DB: join(dir, 'medium.db'), PORT: '0' };
 const run = Date.now();
 const people = {};
 let server;
@@ -57,7 +57,7 @@ before(async () => {
     git(dir, 'clone', '-q', origin, cwd);
     if (who === 'sam') {
       git(cwd, 'checkout', '-q', '-B', 'main');
-      writeFileSync(join(cwd, '.herd'), '');
+      writeFileSync(join(cwd, '.medium'), '');
       writeFileSync(join(cwd, '.gitignore'), '.env\n');
       git(cwd, 'add', '.');
       git(cwd, 'commit', '-qm', 'start');
@@ -78,9 +78,9 @@ after(async () => {
 test('a teammate sees status and files, including files changed by scripts', () => {
   const { cwd } = people.sam;
   assert.match(context(hook('sam', 'SessionStart')), /No teammate has been active/);
-  assert.match(context(hook('sam', 'UserPromptSubmit')), /not set a Herd status/);
+  assert.match(context(hook('sam', 'UserPromptSubmit')), /not set a Medium status/);
   assert.equal(tool('sam', 'set_status', { status: 'Adding login' }).isError, false);
-  assert.doesNotMatch(context(hook('sam', 'UserPromptSubmit')), /not set a Herd status/);
+  assert.doesNotMatch(context(hook('sam', 'UserPromptSubmit')), /not set a Medium status/);
 
   mkdirSync(join(cwd, 'src'));
   writeFileSync(join(cwd, 'src', 'login page.ts'), 'x');
@@ -144,7 +144,7 @@ test('a web page answering instead of the server counts as no server', async () 
   const port = await new Promise((resolve) => page.stdout.on('data', (d) => resolve(String(d).trim())));
   const out = hook('alex', 'SessionStart', { CLAUDE_PLUGIN_OPTION_SERVER: `http://127.0.0.1:${port}` });
   page.kill();
-  assert.match(out.systemMessage, /does not lead to a Herd server/);
+  assert.match(out.systemMessage, /does not lead to a Medium server/);
 });
 
 test('the first edit to a file a teammate changed is held back once', () => {
@@ -157,7 +157,7 @@ test('the first edit to a file a teammate changed is held back once', () => {
   assert.equal(edit('sam', 'new/deep/Api.ts'), undefined);
   // With the server away the edit goes ahead, and the pause that follows is per session.
   assert.equal(edit('alex', 'new/deep/Api.ts', { CLAUDE_PLUGIN_OPTION_SERVER: 'http://127.0.0.1:1' }), undefined);
-  rmSync(join(tmpdir(), `herd-test-${run}-alex-off`));
+  rmSync(join(tmpdir(), `medium-test-${run}-alex-off`));
 
   const held = edit('alex', 'new/deep/api.ts'); // a folder alex does not have, in other letter case
   assert.equal(held.permissionDecision, 'deny');
@@ -176,7 +176,7 @@ test('messages and decisions reach a teammate mid-task, and after time away', ()
   assert.match(news, /login\(\) returns Promise‹\{ token, user \}›/);
   assert.equal(context(hook('alex', 'PostToolUse')), '');
 
-  const db = new DatabaseSync(env.HERD_DB);
+  const db = new DatabaseSync(env.MEDIUM_DB);
   const old = Date.now() - 3 * 86400e3;
   const restart = () => context(hook('alex', 'SessionStart'));
   db.prepare('UPDATE notes SET at = ?').run(old); // read three days ago: only the decision still matters
@@ -191,7 +191,7 @@ test('messages and decisions reach a teammate mid-task, and after time away', ()
   assert.match(context(hook('sam', 'SessionStart')), /you, 3 days ago: login/);
 });
 
-test('a repo without a .herd file is never reported', () => {
+test('a repo without a .medium file is never reported', () => {
   const cwd = join(dir, 'private');
   git(dir, 'init', '-q', cwd);
   git(cwd, 'remote', 'add', 'origin', 'https://github.com/me/private.git');
@@ -217,7 +217,7 @@ test('removed teammates and bad requests are refused', async () => {
   assert.equal(await post('nope'), 400);
   const files = async (path, takenAt) => {
     await post(JSON.stringify({ repo: 'a/b', branch: 'x', takenAt, files: [{ path, mtime: 1, age: 0 }] }));
-    const db = new DatabaseSync(env.HERD_DB);
+    const db = new DatabaseSync(env.MEDIUM_DB);
     const paths = db.prepare("SELECT path FROM files JOIN work ON work.id = work_id WHERE repo = 'a/b'").all().map((f) => f.path);
     db.close();
     return paths;
@@ -230,7 +230,7 @@ test('removed teammates and bad requests are refused', async () => {
   await post('{"repo":"a/b","note":{"kind":"decision","text":"planted"}}');
   spawnSync(process.execPath, [SERVER, 'remove', 'temp'], { env });
   assert.equal(await post('{"repo":"a/b"}'), 401);
-  const db = new DatabaseSync(env.HERD_DB);
+  const db = new DatabaseSync(env.MEDIUM_DB);
   assert.equal(db.prepare("SELECT count(*) AS n FROM notes WHERE text = 'planted'").get().n, 0);
   db.close();
 });
@@ -284,7 +284,7 @@ test('edited, deleted and staged files are listed, untouched and left-out files 
   git(cwd, 'checkout', '-q', '-b', 'kinds');
   hook('kinds', 'PostToolUse');
 
-  const db = new DatabaseSync(env.HERD_DB);
+  const db = new DatabaseSync(env.MEDIUM_DB);
   const listed = db.prepare("SELECT path FROM files JOIN work ON work.id = work_id WHERE branch = 'kinds' ORDER BY path").all().map((f) => f.path);
   db.close();
   assert.deepEqual(listed, ['deleted.txt', 'edited.txt', 'späce name.txt', 'staged.txt']);
@@ -312,7 +312,7 @@ test('a git.exe planted in the repo is not used', { skip: process.platform !== '
   const planted = join(people.alex.cwd, 'git.exe');
   copyFileSync(join(process.env.SystemRoot, 'System32', 'whoami.exe'), planted);
   try {
-    assert.match(context(hook('alex', 'SessionStart')), /shared through Herd/);
+    assert.match(context(hook('alex', 'SessionStart')), /shared through Medium/);
   } finally {
     rmSync(planted);
   }
@@ -327,7 +327,7 @@ test('someone removed while their request is arriving is refused', async () => {
   spawnSync(process.execPath, [SERVER, 'remove', 'leaver'], { env });
   request.end('"note":{"kind":"decision","text":"too late"}}');
   assert.equal(await status, 401);
-  const db = new DatabaseSync(env.HERD_DB);
+  const db = new DatabaseSync(env.MEDIUM_DB);
   assert.equal(db.prepare("SELECT count(*) AS n FROM notes WHERE text = 'too late'").get().n, 0);
   db.close();
 });

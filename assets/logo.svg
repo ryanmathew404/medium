@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Medium logo: a seated figure between two curtains, holding a beam of light between their hands">
+  <defs>
+    <clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath>
+    <radialGradient id="room" cx="256" cy="300" r="270" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8c8778"/><stop offset=".45" stop-color="#4a4742"/><stop offset="1" stop-color="#1b1a1a"/>
+    </radialGradient>
+    <linearGradient id="fold" x1="0" x2="1"><stop offset="0" stop-color="#131313"/><stop offset=".6" stop-color="#3d3b38"/><stop offset="1" stop-color="#1c1b1b"/></linearGradient>
+    <radialGradient id="glow"><stop offset="0" stop-color="#fff8e1" stop-opacity=".95"/><stop offset=".4" stop-color="#fff1c4" stop-opacity=".4"/><stop offset="1" stop-color="#fff1c4" stop-opacity="0"/></radialGradient>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="url(#room)"/>
+    <!-- figure -->
+    <path d="M256 196c-34 0-62 12-76 34L92 292l22 34 74-34-8 60c-20 40-32 100-36 160h224c-4-60-16-120-36-160l-8-60 74 34 22-34-88-62c-14-22-42-34-76-34z" fill="#191818"/>
+    <path d="M222 130h68v62c0 22-15 38-34 38s-34-16-34-38z" fill="#efe7d3"/>
+    <path d="M256 82c-38 0-62 26-62 62 0 24 6 44 18 58 2-16 6-26 12-34 20 8 44 8 64 0 6 8 10 18 12 34 12-14 18-34 18-58 0-36-24-62-62-62z" fill="#0c0c0c"/>
+    <path d="M256 92C236 66 214 54 200 60c-8 16 4 40 56 32zM256 92c20-26 42-38 56-32 8 16-4 40-56 32z" fill="#d8cfba"/>
+    <!-- curtains -->
+    <path d="M0 0h118c6 130-6 300-44 512H0z" fill="url(#fold)"/>
+    <path d="M0 0h58c4 160-4 330-22 512H0z" fill="url(#fold)"/>
+    <path d="M512 0H394c-6 130 6 300 44 512h74z" fill="url(#fold)"/>
+    <path d="M512 0h-58c-4 160 4 330 22 512h36z" fill="url(#fold)"/>
+    <!-- light and hands -->
+    <ellipse cx="256" cy="308" rx="215" ry="92" fill="url(#glow)"/>
+    <path d="M104 308c40-5 62-4 84-12 16-6 26 2 40-6 18-10 38-8 54 0 14 7 26-1 42 6 22 8 44 7 84 12-40 5-62 4-84 12-16 7-28-1-42 6-16 8-36 9-54 0-14-7-24 1-40-6-22-8-44-7-84-12z" fill="#fffdf4"/>
+    <circle cx="100" cy="308" r="25" fill="#efe7d3"/><circle cx="412" cy="308" r="25" fill="#efe7d3"/>
+  </g>
+</svg>

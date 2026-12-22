@@ -1,18 +1,18 @@
 {
-  "name": "herd",
-  "version": "0.1.3",
+  "name": "medium",
+  "version": "0.2.0",
   "description": "Lets your Claude know what your teammates' Claudes are working on.",
   "author": {
     "name": "Ryan Mathew",
     "url": "https://github.com/ryanmathew404"
   },
-  "repository": "https://github.com/ryanmathew404/agent-herd",
+  "repository": "https://github.com/ryanmathew404/medium",
   "license": "MIT",
   "userConfig": {
     "server": {
       "type": "string",
       "title": "Server address",
-      "description": "For example https://herd.example.com or http://localhost:4747",
+      "description": "For example https://medium.example.com or http://localhost:4747",
       "required": true
     },
     "token": {

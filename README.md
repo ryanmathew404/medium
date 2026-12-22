@@ -1,12 +1,16 @@
-# Agent Herd
+<p align="center"><img src="assets/logo.svg" width="180" alt="Medium logo: a seated figure between two curtains, holding a beam of light between their hands"></p>
 
-[![Tests](https://github.com/ryanmathew404/agent-herd/actions/workflows/test.yml/badge.svg)](https://github.com/ryanmathew404/agent-herd/actions/workflows/test.yml)
+# Medium
 
-Two people, two Claude Codes, one repo. Agent Herd lets each Claude know what the other one is doing, so they don't build the same thing twice or edit the same file without anyone noticing.
+[![Tests](https://github.com/ryanmathew404/medium/actions/workflows/test.yml/badge.svg)](https://github.com/ryanmathew404/medium/actions/workflows/test.yml)
+
+Two people, two Claude Codes, one repo. Medium lets each Claude know what the other one is doing, so they don't build the same thing twice or edit the same file without anyone noticing.
+
+The name comes from the other kind of medium: someone who passes messages between people who can't see each other.
 
 Everyone keeps their own computer, branch and Claude account. A small server that you run passes the updates along.
 
-> **Early version.** It has been tested with real Claude Code sessions on one computer. It hasn't had much use by separate teams yet, so please [report problems](https://github.com/ryanmathew404/agent-herd/issues).
+> **Early version.** It has been tested with real Claude Code sessions on one computer. It hasn't had much use by separate teams yet, so please [report problems](https://github.com/ryanmathew404/medium/issues).
 
 ## What it looks like
 
@@ -16,7 +20,7 @@ Everyone keeps their own computer, branch and Claude account. A small server tha
 4. Alex's Claude goes to edit `src/api.js`, which Sam has changed but not merged. The edit is held back once, and Claude asks Alex what to do:
 
 ```
-Herd: this edit was held back once because a teammate has changes to src/api.js that are not merged yet:
+Medium: this edit was held back once because a teammate has changes to src/api.js that are not merged yet:
 - sam changed it 4 min ago on branch login
 ```
 
@@ -37,13 +41,13 @@ Everyone needs [Claude Code](https://code.claude.com/docs/en/setup), [Node.js 24
 ### 1. Start the server (one person)
 
 ```
-git clone https://github.com/ryanmathew404/agent-herd
-cd agent-herd
+git clone https://github.com/ryanmathew404/medium
+cd medium
 node server/server.mjs add sam
 node server/server.mjs add alex
 ```
 
-Each `add` prints that person's token once. Send it to them privately, because anyone with a token can read and post updates for every repo on that server. Run a separate server for each team (set a different `PORT` and `HERD_DB`).
+Each `add` prints that person's token once. Send it to them privately, because anyone with a token can read and post updates for every repo on that server. Run a separate server for each team (set a different `PORT` and `MEDIUM_DB`).
 
 Now choose how your teammates will reach the server.
 
@@ -67,18 +71,18 @@ You can also host it anywhere that gives you HTTPS and a disk that is kept betwe
 
 ### 2. Turn it on for your repo (one person)
 
-Add an empty file called `.herd` to the root of the repo you're building together, then commit and push it. Agent Herd ignores every repo without that file. The repo also needs a git remote called `origin`.
+Add an empty file called `.medium` to the root of the repo you're building together, then commit and push it. Medium ignores every repo without that file. The repo also needs a git remote called `origin`.
 
 ### 3. Install the plugin (everyone)
 
 In Claude Code:
 
 ```
-/plugin marketplace add ryanmathew404/agent-herd
-/plugin install herd@herd
+/plugin marketplace add ryanmathew404/medium
+/plugin install medium@medium
 ```
 
-Enter the server address and your own token when asked, then restart Claude Code. If it doesn't ask, or you need to change them later, run `/plugin configure herd@herd`.
+Enter the server address and your own token when asked, then restart Claude Code. If it doesn't ask, or you need to change them later, run `/plugin configure medium@medium`.
 
 The first time Claude shares a status or sends a message, you can choose to always allow it. Leave messages on ask if you want to check each one first.
 
@@ -112,7 +116,7 @@ All of it goes only to the server you run. Teammates' text is always marked as i
 | Add someone | `node server/server.mjs add <name>` |
 | Remove someone, cancel their token and delete what they shared, including decisions | `node server/server.mjs remove <name>` |
 
-Settings are environment variables: `HOST` (default `127.0.0.1`), `PORT` (default `4747`) and `HERD_DB` (default `herd.db` in the current folder).
+Settings are environment variables: `HOST` (default `127.0.0.1`), `PORT` (default `4747`) and `MEDIUM_DB` (default `medium.db` in the current folder).
 
 ## Development
 
@@ -123,7 +127,7 @@ node --test
 ```
 
 - [`server/server.mjs`](server/server.mjs): the shared server, using Node's built-in SQLite
-- [`plugin/`](plugin): the Claude Code plugin, with its hooks and tools in [`herd.mjs`](plugin/herd.mjs)
+- [`plugin/`](plugin): the Claude Code plugin, with its hooks and tools in [`medium.mjs`](plugin/medium.mjs)
 - [`docs/SPEC.md`](docs/SPEC.md): the design and the reasons behind it
 
 To try local changes, run `claude --plugin-dir ./plugin`.
@@ -131,3 +135,5 @@ To try local changes, run `claude --plugin-dir ./plugin`.
 ## License
 
 [MIT](LICENSE)
+
+This project has no connection to Medium.com.

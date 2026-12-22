@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "herd": {
+    "medium": {
       "command": "node",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/herd.mjs", "mcp"],
+      "args": ["${CLAUDE_PLUGIN_ROOT}/medium.mjs", "mcp"],
       "env": {
         "CLAUDE_PLUGIN_OPTION_SERVER": "${user_config.server}",
         "CLAUDE_PLUGIN_OPTION_TOKEN": "${user_config.token}"

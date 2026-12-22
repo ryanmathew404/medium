@@ -1,8 +1,8 @@
 {
-  "name": "herd",
-  "description": "Agent Herd: Claude Codes that know what your teammates are working on.",
+  "name": "medium",
+  "description": "Medium: Claude Codes that know what your teammates are working on.",
   "owner": { "name": "Ryan Mathew" },
   "plugins": [
-    { "name": "herd", "source": "./plugin", "description": "Lets your Claude know what your teammates' Claudes are working on." }
+    { "name": "medium", "source": "./plugin", "description": "Lets your Claude know what your teammates' Claudes are working on." }
   ]
 }

@@ -1,5 +1,5 @@
 // Shared server: who is working on what. No dependencies, one SQLite file.
-//   node server.mjs                 start (HOST, PORT and HERD_DB are optional)
+//   node server.mjs                 start (HOST, PORT and MEDIUM_DB are optional)
 //   node server.mjs add <name>      create a teammate, print their token once
 //   node server.mjs remove <name>   revoke a teammate and delete what they shared
 // Every token can see every repo on the server, so run one server per team.
@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes } from 'node:crypto';
 
-const db = new DatabaseSync(process.env.HERD_DB || 'herd.db');
+const db = new DatabaseSync(process.env.MEDIUM_DB || 'medium.db');
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA busy_timeout = 3000;
@@ -197,7 +197,7 @@ function start() {
   });
   server.listen(Number(process.env.PORT ?? 4747), process.env.HOST || '127.0.0.1', () => {
     const { address, port } = server.address();
-    console.log(`herd server on http://${address}:${port}`);
+    console.log(`medium server on http://${address}:${port}`);
   });
 }
 
