@@ -168,7 +168,8 @@ async function sync(body, timeout = 3000) {
 }
 
 // Teammates write this text, so keep each piece on one short line that cannot pose as anything else.
-const clean = (value, max = 500) => String(value).replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ')
+// Invisible characters go too: an agent can read them, and the user approving a request would not see them.
+export const clean = (value, max = 500) => String(value).replace(/[\p{C}\p{Default_Ignorable_Code_Point}\u2800\s]+/gu, ' ')
   .replaceAll('<', '‹').replaceAll('>', '›').slice(0, max);
 
 function ago(ms) {
